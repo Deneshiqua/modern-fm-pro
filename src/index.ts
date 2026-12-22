@@ -10,6 +10,7 @@ export { FileManagerProvider, useFileManager } from './context/FileManagerContex
 
 // Adapter
 export { RestAdapter } from './adapters/RestAdapter';
+// Deprecated: import from 'modern-fm-pro/supabase' instead; this root export will be removed in 0.2.0.
 export { SupabaseAdapter } from './adapters/SupabaseAdapter';
 export type { SupabaseAdapterConfig } from './adapters/SupabaseAdapter';
 export { ApiAdapter } from './adapters/ApiAdapter';
@@ -45,6 +46,8 @@ export type {
     UploadProgress,
     ContextMenuPosition,
     ContextMenuItem,
+    FileManagerActionContext,
+    FileManagerContextMenuAction,
     ModalType,
 } from './types';
 

@@ -3,10 +3,9 @@
 import { CloseIcon, DownloadIcon } from '@/components/Icons/Icons';
 import Editor from '@monaco-editor/react';
 import type { BeforeMount, Monaco } from '@monaco-editor/react';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { formatDate, formatFileSize, getFileBaseName, getFileExtension } from '@/utils/helpers';
 
-import dynamic from 'next/dynamic';
 import stylesModule from './Modals.module.css';
 import { useFileManager } from '@/context/FileManagerContext';
 import { modalClassNames } from './modalClassNames';
@@ -19,11 +18,22 @@ const filerobotGlobalScope = globalThis as typeof globalThis & {
 
 filerobotGlobalScope.React = React;
 
-// Dynamically import FilerobotImageEditor to avoid SSR issues with canvas
-const FilerobotImageEditor = dynamic(
-    () => import('react-filerobot-image-editor'),
-    { ssr: false }
+// Lazy-load FilerobotImageEditor (framework-agnostic; works in Next.js and Vite).
+// It touches `window`/canvas, so it must only render on the client - see ClientOnly below.
+// The `typeof window` guard lets server bundlers (Next.js defines it as 'undefined' on the
+// server) drop the import entirely, so konva's node build (which requires `canvas`) is never bundled.
+const FilerobotImageEditor = lazy(() =>
+    typeof window === 'undefined'
+        ? Promise.resolve({ default: (() => null) as unknown as typeof import('react-filerobot-image-editor').default })
+        : import('react-filerobot-image-editor')
 );
+
+// Renders children only after mount, so nothing inside runs during SSR (equivalent of `ssr: false`).
+function ClientOnly({ children }: { children: React.ReactNode }) {
+    const [mounted, setMounted] = useState(false);
+    useEffect(() => setMounted(true), []);
+    return mounted ? <>{children}</> : null;
+}
 
 // Get appropriate Monaco language from extension
 function getMonacoLanguage(ext: string): string {
@@ -557,6 +567,8 @@ export function PreviewModal() {
                                 data-fm-filerobot-editor="true"
                                 style={{ pointerEvents: 'auto' }}
                             >
+                                <ClientOnly>
+                                <Suspense fallback={<div style={{ padding: 24, textAlign: 'center', opacity: 0.7 }}>Yukleniyor...</div>}>
                                 <FilerobotImageEditor
                                     source={previewUrl}
                                     theme={editorTheme}
@@ -575,6 +587,8 @@ export function PreviewModal() {
                                     previewPixelRatio={1}
                                     defaultSavedImageName={isSaveAs ? saveAsFullName : item.name}
                                 />
+                                </Suspense>
+                                </ClientOnly>
                             </div>
                         )}
 

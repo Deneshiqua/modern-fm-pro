@@ -1,9 +1,7 @@
-import React2, { createContext, useReducer, useRef, useCallback, useContext, useState, useEffect } from 'react';
+import React2, { createContext, lazy, useReducer, useRef, useCallback, useContext, useState, useEffect, Suspense } from 'react';
 import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
 import { createPortal } from 'react-dom';
 import Editor from '@monaco-editor/react';
-import dynamic from 'next/dynamic';
-import { createClient } from '@supabase/supabase-js';
 
 var __defProp = Object.defineProperty;
 var __defProps = Object.defineProperties;
@@ -936,6 +934,7 @@ var styles3 = Object.keys(ContextMenu_default).length > 0 ? ContextMenu_default 
   menuSeparator: "menuSeparator"
 };
 function ContextMenu({ position, item, onClose }) {
+  var _a;
   const menuRef = useRef(null);
   const {
     config,
@@ -948,7 +947,8 @@ function ContextMenu({ position, item, onClose }) {
     copyItems,
     pasteItems,
     downloadFile,
-    selectItem
+    selectItem,
+    refreshFiles
   } = useFileManager();
   const hasClipboard = state.clipboard.items.length > 0;
   const isSelectionMode = config.selectionMode === true;
@@ -960,10 +960,10 @@ function ContextMenu({ position, item, onClose }) {
   }, []);
   useEffect(() => {
     const handlePointerDown = (event) => {
-      var _a;
+      var _a2;
       const target = event.target;
       if (!(target instanceof Node)) return;
-      if ((_a = menuRef.current) == null ? void 0 : _a.contains(target)) return;
+      if ((_a2 = menuRef.current) == null ? void 0 : _a2.contains(target)) return;
       onClose();
     };
     document.addEventListener("pointerdown", handlePointerDown, true);
@@ -999,6 +999,44 @@ function ContextMenu({ position, item, onClose }) {
       config.onFileSelect(items);
     }
   };
+  const actionItems = item && state.selectedItems.some((selected) => selected.id === item.id) ? state.selectedItems : item ? [item] : state.selectedItems;
+  const actionContext = {
+    item,
+    selectedItems: actionItems,
+    currentPath: state.currentPath,
+    refresh: refreshFiles
+  };
+  const customActions = ((_a = config.contextMenuActions) != null ? _a : []).filter((action) => {
+    var _a2;
+    const scope = (_a2 = action.scope) != null ? _a2 : "item";
+    if (scope !== "both" && scope !== (item ? "item" : "background")) return false;
+    return action.visible ? action.visible(actionContext) : true;
+  });
+  const topActions = customActions.filter((action) => action.position === "top");
+  const bottomActions = customActions.filter((action) => action.position !== "top");
+  const runCustomAction = (action) => {
+    onClose();
+    Promise.resolve().then(() => action.onClick(actionContext)).catch((error) => console.error(`[modern-fm-pro] Context menu action "${action.id}" failed:`, error));
+  };
+  const renderCustomActions = (actions) => actions.map((action) => {
+    const isDisabled = typeof action.disabled === "function" ? action.disabled(actionContext) : action.disabled === true;
+    return /* @__PURE__ */ jsxs(
+      "button",
+      {
+        type: "button",
+        className: action.danger ? styles3.menuItemDanger : styles3.menuItem,
+        disabled: isDisabled,
+        style: isDisabled ? { opacity: 0.5, cursor: "not-allowed" } : void 0,
+        onClick: () => runCustomAction(action),
+        children: [
+          /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: action.icon }),
+          /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: action.label }),
+          action.shortcut && /* @__PURE__ */ jsx("span", { className: styles3.menuItemShortcut, children: action.shortcut })
+        ]
+      },
+      action.id
+    );
+  });
   const menu = /* @__PURE__ */ jsxs(
     "div",
     {
@@ -1011,151 +1049,92 @@ function ContextMenu({ position, item, onClose }) {
           e.preventDefault();
           onClose();
         } }),
-        /* @__PURE__ */ jsx(
+        /* @__PURE__ */ jsxs(
           "div",
           {
             ref: menuRef,
             className: styles3.menu,
             style: { left: position.x, top: position.y },
-            children: item ? /* @__PURE__ */ jsxs(Fragment, { children: [
-              item.isDirectory && /* @__PURE__ */ jsxs(
-                "button",
-                {
-                  className: styles3.menuItem,
-                  onClick: () => handleAction(() => navigateTo(item.path)),
-                  children: [
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(FolderOpenIcon, { size: 16 }) }),
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Open" })
-                  ]
-                }
-              ),
-              !item.isDirectory && isSelectionMode && /* @__PURE__ */ jsxs(
-                "button",
-                {
-                  className: styles3.menuItem,
-                  onClick: () => handleAction(handleSelect),
-                  children: [
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(CheckIcon, { size: 16 }) }),
-                    /* @__PURE__ */ jsxs("span", { className: styles3.menuItemLabel, children: [
-                      "Select (",
-                      selectCount,
-                      ")"
-                    ] })
-                  ]
-                }
-              ),
-              !item.isDirectory && isPreviewable(item.mimeType, item.name) && /* @__PURE__ */ jsxs(
-                "button",
-                {
-                  className: styles3.menuItem,
-                  onClick: () => handleAction(() => openPreview(item)),
-                  children: [
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(FolderOpenIcon, { size: 16 }) }),
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Preview" })
-                  ]
-                }
-              ),
-              !item.isDirectory && /* @__PURE__ */ jsxs(
-                "button",
-                {
-                  className: styles3.menuItem,
-                  onClick: () => handleAction(() => downloadFile(item)),
-                  children: [
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(DownloadIcon, { size: 16 }) }),
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Download" })
-                  ]
-                }
-              ),
-              /* @__PURE__ */ jsx("div", { className: styles3.menuSeparator }),
-              /* @__PURE__ */ jsxs(
-                "button",
-                {
-                  className: styles3.menuItem,
-                  onClick: () => handleAction(() => cutItems([item])),
-                  children: [
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(CutIcon, { size: 16 }) }),
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Cut" }),
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemShortcut, children: "Ctrl+X" })
-                  ]
-                }
-              ),
-              /* @__PURE__ */ jsxs(
-                "button",
-                {
-                  className: styles3.menuItem,
-                  onClick: () => handleAction(() => copyItems([item])),
-                  children: [
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(CopyIcon, { size: 16 }) }),
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Copy" }),
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemShortcut, children: "Ctrl+C" })
-                  ]
-                }
-              ),
-              hasClipboard && /* @__PURE__ */ jsxs(
-                "button",
-                {
-                  className: styles3.menuItem,
-                  onClick: () => handleAction(pasteItems),
-                  children: [
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(PasteIcon, { size: 16 }) }),
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Paste" }),
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemShortcut, children: "Ctrl+V" })
-                  ]
-                }
-              ),
-              /* @__PURE__ */ jsx("div", { className: styles3.menuSeparator }),
-              /* @__PURE__ */ jsxs(
-                "button",
-                {
-                  className: styles3.menuItem,
-                  onClick: () => handleAction(() => openRename(item)),
-                  children: [
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(RenameIcon, { size: 16 }) }),
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Rename" }),
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemShortcut, children: "F2" })
-                  ]
-                }
-              ),
-              /* @__PURE__ */ jsxs(
-                "button",
-                {
-                  className: styles3.menuItemDanger,
-                  onClick: () => {
-                    selectAndDelete();
-                  },
-                  children: [
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(DeleteIcon, { size: 16 }) }),
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Delete" }),
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemShortcut, children: "Del" })
-                  ]
-                }
-              )
-            ] }) : /* @__PURE__ */ jsxs(Fragment, { children: [
-              /* @__PURE__ */ jsxs(
-                "button",
-                {
-                  className: styles3.menuItem,
-                  onClick: () => handleAction(() => openModal("newFolder")),
-                  children: [
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(NewFolderIcon, { size: 16 }) }),
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "New Folder" })
-                  ]
-                }
-              ),
-              /* @__PURE__ */ jsxs(
-                "button",
-                {
-                  className: styles3.menuItem,
-                  onClick: () => handleAction(() => openModal("upload")),
-                  children: [
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(UploadIcon, { size: 16 }) }),
-                    /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Upload Files" })
-                  ]
-                }
-              ),
-              hasClipboard && /* @__PURE__ */ jsxs(Fragment, { children: [
+            children: [
+              topActions.length > 0 && /* @__PURE__ */ jsxs(Fragment, { children: [
+                renderCustomActions(topActions),
+                /* @__PURE__ */ jsx("div", { className: styles3.menuSeparator })
+              ] }),
+              item ? /* @__PURE__ */ jsxs(Fragment, { children: [
+                item.isDirectory && /* @__PURE__ */ jsxs(
+                  "button",
+                  {
+                    className: styles3.menuItem,
+                    onClick: () => handleAction(() => navigateTo(item.path)),
+                    children: [
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(FolderOpenIcon, { size: 16 }) }),
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Open" })
+                    ]
+                  }
+                ),
+                !item.isDirectory && isSelectionMode && /* @__PURE__ */ jsxs(
+                  "button",
+                  {
+                    className: styles3.menuItem,
+                    onClick: () => handleAction(handleSelect),
+                    children: [
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(CheckIcon, { size: 16 }) }),
+                      /* @__PURE__ */ jsxs("span", { className: styles3.menuItemLabel, children: [
+                        "Select (",
+                        selectCount,
+                        ")"
+                      ] })
+                    ]
+                  }
+                ),
+                !item.isDirectory && isPreviewable(item.mimeType, item.name) && /* @__PURE__ */ jsxs(
+                  "button",
+                  {
+                    className: styles3.menuItem,
+                    onClick: () => handleAction(() => openPreview(item)),
+                    children: [
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(FolderOpenIcon, { size: 16 }) }),
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Preview" })
+                    ]
+                  }
+                ),
+                !item.isDirectory && /* @__PURE__ */ jsxs(
+                  "button",
+                  {
+                    className: styles3.menuItem,
+                    onClick: () => handleAction(() => downloadFile(item)),
+                    children: [
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(DownloadIcon, { size: 16 }) }),
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Download" })
+                    ]
+                  }
+                ),
                 /* @__PURE__ */ jsx("div", { className: styles3.menuSeparator }),
                 /* @__PURE__ */ jsxs(
+                  "button",
+                  {
+                    className: styles3.menuItem,
+                    onClick: () => handleAction(() => cutItems([item])),
+                    children: [
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(CutIcon, { size: 16 }) }),
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Cut" }),
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemShortcut, children: "Ctrl+X" })
+                    ]
+                  }
+                ),
+                /* @__PURE__ */ jsxs(
+                  "button",
+                  {
+                    className: styles3.menuItem,
+                    onClick: () => handleAction(() => copyItems([item])),
+                    children: [
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(CopyIcon, { size: 16 }) }),
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Copy" }),
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemShortcut, children: "Ctrl+C" })
+                    ]
+                  }
+                ),
+                hasClipboard && /* @__PURE__ */ jsxs(
                   "button",
                   {
                     className: styles3.menuItem,
@@ -1166,9 +1145,78 @@ function ContextMenu({ position, item, onClose }) {
                       /* @__PURE__ */ jsx("span", { className: styles3.menuItemShortcut, children: "Ctrl+V" })
                     ]
                   }
+                ),
+                /* @__PURE__ */ jsx("div", { className: styles3.menuSeparator }),
+                /* @__PURE__ */ jsxs(
+                  "button",
+                  {
+                    className: styles3.menuItem,
+                    onClick: () => handleAction(() => openRename(item)),
+                    children: [
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(RenameIcon, { size: 16 }) }),
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Rename" }),
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemShortcut, children: "F2" })
+                    ]
+                  }
+                ),
+                /* @__PURE__ */ jsxs(
+                  "button",
+                  {
+                    className: styles3.menuItemDanger,
+                    onClick: () => {
+                      selectAndDelete();
+                    },
+                    children: [
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(DeleteIcon, { size: 16 }) }),
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Delete" }),
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemShortcut, children: "Del" })
+                    ]
+                  }
                 )
+              ] }) : /* @__PURE__ */ jsxs(Fragment, { children: [
+                /* @__PURE__ */ jsxs(
+                  "button",
+                  {
+                    className: styles3.menuItem,
+                    onClick: () => handleAction(() => openModal("newFolder")),
+                    children: [
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(NewFolderIcon, { size: 16 }) }),
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "New Folder" })
+                    ]
+                  }
+                ),
+                /* @__PURE__ */ jsxs(
+                  "button",
+                  {
+                    className: styles3.menuItem,
+                    onClick: () => handleAction(() => openModal("upload")),
+                    children: [
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(UploadIcon, { size: 16 }) }),
+                      /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Upload Files" })
+                    ]
+                  }
+                ),
+                hasClipboard && /* @__PURE__ */ jsxs(Fragment, { children: [
+                  /* @__PURE__ */ jsx("div", { className: styles3.menuSeparator }),
+                  /* @__PURE__ */ jsxs(
+                    "button",
+                    {
+                      className: styles3.menuItem,
+                      onClick: () => handleAction(pasteItems),
+                      children: [
+                        /* @__PURE__ */ jsx("span", { className: styles3.menuItemIcon, children: /* @__PURE__ */ jsx(PasteIcon, { size: 16 }) }),
+                        /* @__PURE__ */ jsx("span", { className: styles3.menuItemLabel, children: "Paste" }),
+                        /* @__PURE__ */ jsx("span", { className: styles3.menuItemShortcut, children: "Ctrl+V" })
+                      ]
+                    }
+                  )
+                ] })
+              ] }),
+              bottomActions.length > 0 && /* @__PURE__ */ jsxs(Fragment, { children: [
+                /* @__PURE__ */ jsx("div", { className: styles3.menuSeparator }),
+                renderCustomActions(bottomActions)
               ] })
-            ] })
+            ]
           }
         )
       ]
@@ -1214,6 +1262,7 @@ var modalClassNames = {
   fileQueueInfo: "fileQueueInfo",
   fileQueueName: "fileQueueName",
   fileQueueSize: "fileQueueSize",
+  fileQueueError: "fileQueueError",
   progressBar: "progressBar",
   progressFill: "progressFill",
   progressFillSuccess: "progressFillSuccess",
@@ -1649,10 +1698,14 @@ function InputModal() {
 var styles8 = Object.keys(Modals_default).length > 0 ? Modals_default : modalClassNames;
 var filerobotGlobalScope = globalThis;
 filerobotGlobalScope.React = React2;
-var FilerobotImageEditor = dynamic(
-  () => import('react-filerobot-image-editor'),
-  { ssr: false }
+var FilerobotImageEditor = lazy(
+  () => typeof window === "undefined" ? Promise.resolve({ default: (() => null) }) : import('react-filerobot-image-editor')
 );
+function ClientOnly({ children }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  return mounted ? /* @__PURE__ */ jsx(Fragment, { children }) : null;
+}
 function getMonacoLanguage(ext) {
   const map = {
     "js": "javascript",
@@ -1679,6 +1732,47 @@ function getMonacoLanguage(ext) {
   };
   return map[ext.toLowerCase()] || "plaintext";
 }
+function formatXml(xml) {
+  const PAD = "  ";
+  let pad = 0;
+  let out = "";
+  const nodes = xml.replace(/>\s*</g, "><").replace(/></g, ">\n<").split("\n");
+  for (const raw of nodes) {
+    const node = raw.trim();
+    if (!node) continue;
+    const isClosingTag = /^<\//.test(node);
+    const isVoidLike = /\/>$/.test(node) || /^<\?/.test(node) || /^<!--[\s\S]*-->$/.test(node) || /^<!DOCTYPE/i.test(node);
+    const isOpeningTag = /^<[^/!?]/.test(node) && !isVoidLike;
+    const closesOnSameLine = isOpeningTag && /<\/[^>]+>$/.test(node);
+    if (isClosingTag) {
+      pad = Math.max(pad - 1, 0);
+    }
+    out += PAD.repeat(pad) + node + "\n";
+    if (isOpeningTag && !closesOnSameLine) {
+      pad += 1;
+    }
+  }
+  return out.trim();
+}
+function formatMarkdown(markdown) {
+  const normalized = markdown.replace(/\r\n?/g, "\n").split("\n").map((line) => line.replace(/[ \t]+$/, "")).join("\n").replace(/\n{3,}/g, "\n\n");
+  return normalized.replace(/\s+$/, "") + "\n";
+}
+var textFormattersRegistered = false;
+var registerTextFormatters = (monaco) => {
+  if (textFormattersRegistered) return;
+  textFormattersRegistered = true;
+  monaco.languages.registerDocumentFormattingEditProvider("xml", {
+    provideDocumentFormattingEdits(model) {
+      return [{ range: model.getFullModelRange(), text: formatXml(model.getValue()) }];
+    }
+  });
+  monaco.languages.registerDocumentFormattingEditProvider("markdown", {
+    provideDocumentFormattingEdits(model) {
+      return [{ range: model.getFullModelRange(), text: formatMarkdown(model.getValue()) }];
+    }
+  });
+};
 function PreviewModal() {
   var _a, _b, _c;
   const { state, dispatch, closeModal, adapter, config, downloadFile, saveFileContent } = useFileManager();
@@ -1724,7 +1818,29 @@ function PreviewModal() {
     }
     setSaveAsBaseName(getFileBaseName(item.name));
   }, [item, adapter]);
+  const [blobPreview, setBlobPreview] = useState(null);
+  useEffect(() => {
+    var _a2, _b2, _c2;
+    if (!item || !adapter.getPreviewBlob) return;
+    const ext2 = getFileExtension(item.name);
+    const needsBlob = ((_a2 = item.mimeType) == null ? void 0 : _a2.startsWith("image/")) || ((_b2 = item.mimeType) == null ? void 0 : _b2.startsWith("video/")) || ((_c2 = item.mimeType) == null ? void 0 : _c2.startsWith("audio/")) || item.mimeType === "application/pdf" || ext2 === "pdf";
+    if (!needsBlob) return;
+    let objectUrl = null;
+    let cancelled = false;
+    const path = item.path;
+    adapter.getPreviewBlob(path).then((blob) => {
+      if (cancelled) return;
+      objectUrl = URL.createObjectURL(blob);
+      setBlobPreview({ path, url: objectUrl });
+    }).catch(() => {
+    });
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [item, adapter, previewVersion]);
   if (!item) return null;
+  const blobPreviewUrl = blobPreview && blobPreview.path === item.path ? blobPreview.url : null;
   const saveAsExtension = getFileExtension(item.name);
   const getSaveAsFullName = (baseName) => saveAsExtension ? `${baseName}.${saveAsExtension}` : baseName;
   const saveAsFullName = getSaveAsFullName(saveAsBaseName.trim());
@@ -1839,7 +1955,7 @@ function PreviewModal() {
     }
   };
   const rawPreviewUrl = adapter.getPreviewUrl(item.path);
-  const previewUrl = `${rawPreviewUrl}${rawPreviewUrl.includes("?") ? "&" : "?"}v=${previewVersion}`;
+  const previewUrl = adapter.getPreviewBlob ? blobPreviewUrl != null ? blobPreviewUrl : "" : `${rawPreviewUrl}${rawPreviewUrl.includes("?") ? "&" : "?"}v=${previewVersion}`;
   const ext = getFileExtension(item.name);
   const isImage = (_a = item.mimeType) == null ? void 0 : _a.startsWith("image/");
   const isVideo = (_b = item.mimeType) == null ? void 0 : _b.startsWith("video/");
@@ -2012,21 +2128,21 @@ This will overwrite the existing image.`
                         display: isSaveAs && isImage && !isImageEditorOpen ? "none" : void 0
                       },
                       children: [
-                        isImage && !isImageEditorOpen && !isSaveAs && /* @__PURE__ */ jsx("div", { className: styles8.imagePreviewWrapper, children: /* @__PURE__ */ jsx(
+                        isImage && !isImageEditorOpen && !isSaveAs && /* @__PURE__ */ jsx("div", { className: styles8.imagePreviewWrapper, children: previewUrl ? /* @__PURE__ */ jsx(
                           "img",
                           {
                             src: previewUrl,
                             alt: item.name,
                             className: styles8.previewImage
                           }
-                        ) }),
+                        ) : /* @__PURE__ */ jsx("div", { style: { padding: 24, textAlign: "center", opacity: 0.7 }, children: "Yukleniyor..." }) }),
                         isImageEditorOpen && /* @__PURE__ */ jsx(
                           "div",
                           {
                             className: styles8.filerobotEditorHost,
                             "data-fm-filerobot-editor": "true",
                             style: { pointerEvents: "auto" },
-                            children: /* @__PURE__ */ jsx(
+                            children: /* @__PURE__ */ jsx(ClientOnly, { children: /* @__PURE__ */ jsx(Suspense, { fallback: /* @__PURE__ */ jsx("div", { style: { padding: 24, textAlign: "center", opacity: 0.7 }, children: "Yukleniyor..." }), children: /* @__PURE__ */ jsx(
                               FilerobotImageEditor,
                               {
                                 source: previewUrl,
@@ -2046,12 +2162,12 @@ This will overwrite the existing image.`
                                 previewPixelRatio: 1,
                                 defaultSavedImageName: isSaveAs ? saveAsFullName : item.name
                               }
-                            )
+                            ) }) })
                           }
                         ),
-                        isVideo && /* @__PURE__ */ jsx("video", { src: previewUrl, controls: true, className: styles8.previewVideo }),
-                        isAudio && /* @__PURE__ */ jsx("audio", { src: previewUrl, controls: true, className: styles8.previewAudio }),
-                        isPdf && /* @__PURE__ */ jsx("iframe", { src: previewUrl, className: styles8.previewIframe, title: item.name }),
+                        isVideo && (previewUrl ? /* @__PURE__ */ jsx("video", { src: previewUrl, controls: true, className: styles8.previewVideo }) : /* @__PURE__ */ jsx("div", { style: { padding: 24, textAlign: "center", opacity: 0.7 }, children: "Yukleniyor..." })),
+                        isAudio && (previewUrl ? /* @__PURE__ */ jsx("audio", { src: previewUrl, controls: true, className: styles8.previewAudio }) : /* @__PURE__ */ jsx("div", { style: { padding: 24, textAlign: "center", opacity: 0.7 }, children: "Yukleniyor..." })),
+                        isPdf && (previewUrl ? /* @__PURE__ */ jsx("iframe", { src: previewUrl, className: styles8.previewIframe, title: item.name }) : /* @__PURE__ */ jsx("div", { style: { padding: 24, textAlign: "center", opacity: 0.7 }, children: "Yukleniyor..." })),
                         isText && /* @__PURE__ */ jsx("div", { className: styles8.editorWrapper, style: { width: "100%", height: "500px", border: "1px solid var(--fm-border)" }, children: /* @__PURE__ */ jsx(
                           Editor,
                           {
@@ -2060,10 +2176,13 @@ This will overwrite the existing image.`
                             theme: "vs-dark",
                             value: textContent,
                             onChange: (val) => setTextContent(val || ""),
+                            beforeMount: registerTextFormatters,
                             options: {
                               minimap: { enabled: false },
                               fontSize: 14,
-                              wordWrap: "on"
+                              wordWrap: "on",
+                              // Avoid the "Rendering paused for long line" notice on minified/long-line files.
+                              stopRenderingLineAfter: -1
                             }
                           }
                         ) })
@@ -2915,6 +3034,8 @@ var RestAdapter = class {
     return res.json();
   }
 };
+
+// src/adapters/SupabaseAdapter.ts
 var FOLDER_PLACEHOLDER_CONTENT = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>';
 var FOLDER_PLACEHOLDER_MIME = "image/svg+xml";
 var FOLDER_PLACEHOLDER_FILE = ".folderkeep";
@@ -2928,14 +3049,29 @@ function isStorageFolder(item) {
 }
 var SupabaseAdapter = class {
   constructor(config) {
+    this.clientPromise = null;
     var _a;
-    this.supabase = (_a = config.supabase) != null ? _a : createClient(config.url, config.anonKey);
+    this.client = (_a = config.supabase) != null ? _a : null;
+    this.url = config.url;
+    this.anonKey = config.anonKey;
     this.bucketName = config.bucketName;
+  }
+  // `@supabase/supabase-js` is an optional peer: load it on first use so apps that never
+  // use SupabaseAdapter don't need it installed (a static import breaks their builds).
+  getClient() {
+    if (this.client) return Promise.resolve(this.client);
+    if (!this.clientPromise) {
+      this.clientPromise = import('@supabase/supabase-js').then(({ createClient }) => {
+        this.client = createClient(this.url, this.anonKey);
+        return this.client;
+      });
+    }
+    return this.clientPromise;
   }
   async listFiles(path) {
     const storagePath = toStoragePath(path);
     const parentPath = normalizeManagerPath(path);
-    const { data, error } = await this.supabase.storage.from(this.bucketName).list(storagePath, {
+    const { data, error } = await (await this.getClient()).storage.from(this.bucketName).list(storagePath, {
       limit: 1e3,
       sortBy: { column: "name", order: "asc" }
     });
@@ -2963,7 +3099,7 @@ var SupabaseAdapter = class {
   async createFolder(path, name) {
     const storagePath = toStoragePath(path);
     const folderPath = storagePath ? `${storagePath}/${name}/${FOLDER_PLACEHOLDER_FILE}` : `${name}/${FOLDER_PLACEHOLDER_FILE}`;
-    const { error } = await this.supabase.storage.from(this.bucketName).upload(
+    const { error } = await (await this.getClient()).storage.from(this.bucketName).upload(
       folderPath,
       new Blob([FOLDER_PLACEHOLDER_CONTENT], { type: FOLDER_PLACEHOLDER_MIME }),
       {
@@ -3010,7 +3146,7 @@ var SupabaseAdapter = class {
     let offset = 0;
     const limit = 100;
     while (true) {
-      const { data: items, error } = await this.supabase.storage.from(this.bucketName).list(prefix, {
+      const { data: items, error } = await (await this.getClient()).storage.from(this.bucketName).list(prefix, {
         limit,
         offset,
         sortBy: { column: "name", order: "asc" }
@@ -3048,7 +3184,7 @@ var SupabaseAdapter = class {
     const batchSize = 100;
     for (let i = 0; i < normalized.length; i += batchSize) {
       const batch = normalized.slice(i, i + batchSize);
-      const { error } = await this.supabase.storage.from(this.bucketName).remove(batch);
+      const { error } = await (await this.getClient()).storage.from(this.bucketName).remove(batch);
       if (error) {
         throw new Error(`Failed to delete items: ${error.message}`);
       }
@@ -3061,11 +3197,11 @@ var SupabaseAdapter = class {
     pathParts.pop();
     const parentPath = pathParts.join("/");
     const newPath = parentPath ? `${parentPath}/${newName}` : newName;
-    const { error: moveError } = await this.supabase.storage.from(this.bucketName).move(normalizedPath, newPath);
+    const { error: moveError } = await (await this.getClient()).storage.from(this.bucketName).move(normalizedPath, newPath);
     if (moveError) {
       throw new Error(`Failed to rename item: ${moveError.message}`);
     }
-    const { data, error } = await this.supabase.storage.from(this.bucketName).list(parentPath, {
+    const { data, error } = await (await this.getClient()).storage.from(this.bucketName).list(parentPath, {
       search: newName
     });
     if (error || !data || data.length === 0) {
@@ -3100,7 +3236,7 @@ var SupabaseAdapter = class {
       const normalizedSource = sourcePath.startsWith("/") ? sourcePath.slice(1) : sourcePath;
       const fileName = normalizedSource.split("/").pop();
       const destination = normalizedTarget ? `${normalizedTarget}/${fileName}` : fileName;
-      const { error } = await this.supabase.storage.from(this.bucketName).move(normalizedSource, destination);
+      const { error } = await (await this.getClient()).storage.from(this.bucketName).move(normalizedSource, destination);
       if (error) {
         throw new Error(`Failed to move ${fileName}: ${error.message}`);
       }
@@ -3112,7 +3248,7 @@ var SupabaseAdapter = class {
       const normalizedSource = sourcePath.startsWith("/") ? sourcePath.slice(1) : sourcePath;
       const fileName = normalizedSource.split("/").pop();
       const destination = normalizedTarget ? `${normalizedTarget}/${fileName}` : fileName;
-      const { error } = await this.supabase.storage.from(this.bucketName).copy(normalizedSource, destination);
+      const { error } = await (await this.getClient()).storage.from(this.bucketName).copy(normalizedSource, destination);
       if (error) {
         throw new Error(`Failed to copy ${fileName}: ${error.message}`);
       }
@@ -3134,7 +3270,7 @@ var SupabaseAdapter = class {
           }))
         );
       }
-      const { error } = await this.supabase.storage.from(this.bucketName).upload(filePath, file, {
+      const { error } = await (await this.getClient()).storage.from(this.bucketName).upload(filePath, file, {
         contentType: file.type,
         upsert: true
       });
@@ -3177,7 +3313,7 @@ var SupabaseAdapter = class {
   }
   async downloadFile(path) {
     const normalizedPath = path.startsWith("/") ? path.slice(1) : path;
-    const { data, error } = await this.supabase.storage.from(this.bucketName).download(normalizedPath);
+    const { data, error } = await (await this.getClient()).storage.from(this.bucketName).download(normalizedPath);
     if (error || !data) {
       throw new Error(`Failed to download file: ${(error == null ? void 0 : error.message) || "Unknown error"}`);
     }
@@ -3191,8 +3327,8 @@ var SupabaseAdapter = class {
     } else {
       blob = content;
     }
-    await this.supabase.storage.from(this.bucketName).remove([storagePath]);
-    const { error } = await this.supabase.storage.from(this.bucketName).upload(storagePath, blob, {
+    await (await this.getClient()).storage.from(this.bucketName).remove([storagePath]);
+    const { error } = await (await this.getClient()).storage.from(this.bucketName).upload(storagePath, blob, {
       contentType: blob.type || "application/octet-stream",
       upsert: false
     });
@@ -3215,15 +3351,20 @@ var SupabaseAdapter = class {
   }
   getPreviewUrl(path) {
     const storagePath = toStoragePath(path);
-    const { data } = this.supabase.storage.from(this.bucketName).getPublicUrl(storagePath);
-    return data.publicUrl;
+    if (this.client) {
+      const { data } = this.client.storage.from(this.bucketName).getPublicUrl(storagePath);
+      return data.publicUrl;
+    }
+    return encodeURI(
+      `${this.url.replace(/\/+$/, "")}/storage/v1/object/public/${this.bucketName}/${storagePath.replace(/^\/+/, "")}`
+    );
   }
   getDownloadUrl(path) {
     return this.getPreviewUrl(path);
   }
   async search(path, query) {
     const storagePath = toStoragePath(path);
-    const { data, error } = await this.supabase.storage.from(this.bucketName).list(storagePath, {
+    const { data, error } = await (await this.getClient()).storage.from(this.bucketName).list(storagePath, {
       limit: 1e3,
       search: query
     });
@@ -3250,6 +3391,664 @@ var SupabaseAdapter = class {
   }
 };
 
-export { FileManager, FileManagerProvider, RestAdapter, SupabaseAdapter, filterFiles, formatDate, formatFileSize, getFileExtension, getFileIcon, isPreviewable, sortFiles, useFileManager };
+// src/adapters/shared/apiAuth.ts
+async function resolveApiToken(auth) {
+  const token = auth.token;
+  if (typeof token === "function") return token();
+  return token;
+}
+async function buildAuthHeaders(auth, extra) {
+  var _a, _b;
+  const headers = __spreadValues({}, extra);
+  if (auth.type !== "query") {
+    const token = await resolveApiToken(auth);
+    if (token) {
+      const headerName = (_a = auth.headerName) != null ? _a : "Authorization";
+      const scheme = (_b = auth.scheme) != null ? _b : "Bearer";
+      headers[headerName] = scheme ? `${scheme} ${token}` : token;
+    }
+  }
+  return headers;
+}
+async function applyQueryAuth(auth, url) {
+  var _a;
+  if (auth.type !== "query") return url;
+  const token = await resolveApiToken(auth);
+  if (!token) return url;
+  const param = (_a = auth.queryParam) != null ? _a : "access_token";
+  return `${url}${url.includes("?") ? "&" : "?"}${param}=${encodeURIComponent(token)}`;
+}
+function applyQueryAuthSync(auth, url) {
+  var _a;
+  if (auth.type !== "query") return url;
+  const token = auth.token;
+  if (typeof token !== "string" || !token) return url;
+  const param = (_a = auth.queryParam) != null ? _a : "access_token";
+  return `${url}${url.includes("?") ? "&" : "?"}${param}=${encodeURIComponent(token)}`;
+}
+function shouldRetryOnUnauthorized(auth, status, attempt) {
+  var _a;
+  return status === 401 && attempt === 0 && ((_a = auth.retryOnUnauthorized) != null ? _a : true) && typeof auth.token === "function";
+}
+async function defaultParseErrorMessage(response, fallback) {
+  try {
+    const data = await response.clone().json();
+    if (typeof (data == null ? void 0 : data.error) === "string") return data.error;
+    if (typeof (data == null ? void 0 : data.message) === "string") return data.message;
+    if (typeof (data == null ? void 0 : data.title) === "string") return data.detail ? `${data.title}: ${data.detail}` : data.title;
+  } catch (e) {
+  }
+  return `${fallback}: ${response.status} ${response.statusText}`;
+}
+
+// src/adapters/ApiAdapter.ts
+var DEFAULT_ENDPOINTS = {
+  list: { url: "", method: "GET" },
+  createFolder: { url: "/folder", method: "POST" },
+  delete: { url: "", method: "DELETE" },
+  rename: { url: "/rename", method: "PATCH" },
+  move: { url: "/move", method: "PATCH" },
+  copy: { url: "/copy", method: "POST" },
+  upload: { url: "/upload", method: "POST" },
+  download: { url: "/download", method: "GET" },
+  save: { url: "/save", method: "PUT" },
+  preview: { url: "/preview", method: "GET" },
+  search: { url: "/search", method: "GET" }
+};
+function isPerItem(endpoint) {
+  return endpoint.url.includes("{path}") || endpoint.url.includes("{id}");
+}
+function buildUrl(baseUrl, template, params) {
+  let resolved = template;
+  const leftover = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (value === void 0) continue;
+    const placeholder = `{${key}}`;
+    if (resolved.includes(placeholder)) {
+      resolved = resolved.split(placeholder).join(encodeURIComponent(value));
+    } else {
+      leftover[key] = value;
+    }
+  }
+  const isAbsolute = /^https?:\/\//i.test(resolved);
+  const path = isAbsolute ? resolved : `${baseUrl}${resolved === "" || resolved.startsWith("/") ? resolved : `/${resolved}`}`;
+  const search = new URLSearchParams(leftover).toString();
+  if (!search) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}${search}`;
+}
+function defaultMapList(raw) {
+  if (Array.isArray(raw)) return raw;
+  const obj = raw;
+  if (Array.isArray(obj == null ? void 0 : obj.items)) return obj.items;
+  if (Array.isArray(obj == null ? void 0 : obj.data)) return obj.data;
+  if (Array.isArray(obj == null ? void 0 : obj.results)) return obj.results;
+  return [];
+}
+var ApiAdapter = class {
+  constructor(config) {
+    var _a, _b, _c, _d, _e;
+    this.baseUrl = config.baseUrl.replace(/\/$/, "");
+    this.auth = (_a = config.auth) != null ? _a : {};
+    this.endpoints = __spreadValues(__spreadValues({}, DEFAULT_ENDPOINTS), config.endpoints);
+    this.headersConfig = config.headers;
+    this.credentials = config.credentials;
+    this.mapItemFn = (_b = config.mapItem) != null ? _b : ((raw) => raw);
+    this.mapListFn = (_c = config.mapList) != null ? _c : defaultMapList;
+    this.transformBody = (_d = config.transformBody) != null ? _d : {};
+    this.parseErrorMessage = (_e = config.parseErrorMessage) != null ? _e : defaultParseErrorMessage;
+  }
+  async buildHeaders(extra) {
+    var _a;
+    const staticHeaders = typeof this.headersConfig === "function" ? await this.headersConfig() : (_a = this.headersConfig) != null ? _a : {};
+    return buildAuthHeaders(this.auth, __spreadValues(__spreadValues({}, staticHeaders), extra));
+  }
+  async request(operation, urlParams, options) {
+    var _a, _b, _c;
+    const endpoint = (_a = options.endpointOverride) != null ? _a : this.endpoints[operation];
+    const method = (_b = endpoint.method) != null ? _b : "GET";
+    const url = await applyQueryAuth(this.auth, buildUrl(this.baseUrl, endpoint.url, urlParams));
+    const init = { method, credentials: this.credentials };
+    if (options.body !== void 0) {
+      if (options.isForm) {
+        init.body = options.body;
+        init.headers = await this.buildHeaders();
+      } else {
+        const transform = this.transformBody[operation];
+        const finalBody = transform ? transform(options.body) : options.body;
+        init.body = JSON.stringify(finalBody);
+        init.headers = await this.buildHeaders({ "Content-Type": "application/json" });
+      }
+    } else {
+      init.headers = await this.buildHeaders();
+    }
+    const res = await fetch(url, init);
+    if (shouldRetryOnUnauthorized(this.auth, res.status, (_c = options.attempt) != null ? _c : 0)) {
+      return this.request(operation, urlParams, __spreadProps(__spreadValues({}, options), { attempt: 1 }));
+    }
+    if (!res.ok) {
+      throw new Error(await this.parseErrorMessage(res, options.fallbackError));
+    }
+    if (options.responseType === "blob") return res.blob();
+    if (options.responseType === "none") return void 0;
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  }
+  async listFiles(path) {
+    const json = await this.request("list", { path }, { responseType: "json", fallbackError: "Failed to list files" });
+    return this.mapListFn(json).map((item) => this.mapItemFn(item));
+  }
+  async createFolder(path, name) {
+    const json = await this.request(
+      "createFolder",
+      {},
+      { body: { path, name }, responseType: "json", fallbackError: "Failed to create folder" }
+    );
+    return this.mapItemFn(json);
+  }
+  async deleteItems(targets) {
+    const endpoint = this.endpoints.delete;
+    if (isPerItem(endpoint)) {
+      for (const target of targets) {
+        await this.request(
+          "delete",
+          { path: target.path, id: target.path },
+          { responseType: "none", fallbackError: `Failed to delete ${target.path}` }
+        );
+      }
+      return;
+    }
+    await this.request(
+      "delete",
+      {},
+      {
+        body: { paths: targets.map((t) => t.path), targets },
+        responseType: "none",
+        fallbackError: "Failed to delete items"
+      }
+    );
+  }
+  async renameItem(path, newName) {
+    const json = await this.request(
+      "rename",
+      {},
+      { body: { path, newName }, responseType: "json", fallbackError: "Failed to rename item" }
+    );
+    return this.mapItemFn(json);
+  }
+  async moveItems(sourcePaths, targetPath) {
+    const endpoint = this.endpoints.move;
+    if (isPerItem(endpoint)) {
+      for (const sourcePath of sourcePaths) {
+        await this.request(
+          "move",
+          { path: sourcePath, id: sourcePath },
+          { body: { path: sourcePath, targetPath }, responseType: "none", fallbackError: `Failed to move ${sourcePath}` }
+        );
+      }
+      return;
+    }
+    await this.request(
+      "move",
+      {},
+      { body: { sourcePaths, targetPath }, responseType: "none", fallbackError: "Failed to move items" }
+    );
+  }
+  async copyItems(sourcePaths, targetPath) {
+    const endpoint = this.endpoints.copy;
+    if (isPerItem(endpoint)) {
+      for (const sourcePath of sourcePaths) {
+        await this.request(
+          "copy",
+          { path: sourcePath, id: sourcePath },
+          { body: { path: sourcePath, targetPath }, responseType: "none", fallbackError: `Failed to copy ${sourcePath}` }
+        );
+      }
+      return;
+    }
+    await this.request(
+      "copy",
+      {},
+      { body: { sourcePaths, targetPath }, responseType: "none", fallbackError: "Failed to copy items" }
+    );
+  }
+  async uploadFiles(path, files, onProgress) {
+    const formData = new FormData();
+    formData.append("path", path);
+    files.forEach((file) => formData.append("files", file));
+    if (onProgress) {
+      onProgress(files.map((file) => ({ file, progress: 0, status: "uploading" })));
+    }
+    try {
+      const json = await this.request(
+        "upload",
+        {},
+        { body: formData, isForm: true, responseType: "json", fallbackError: "Failed to upload files" }
+      );
+      if (onProgress) {
+        onProgress(files.map((file) => ({ file, progress: 100, status: "success" })));
+      }
+      return this.mapListFn(json).map((item) => this.mapItemFn(item));
+    } catch (err) {
+      if (onProgress) {
+        const message = err instanceof Error ? err.message : "Upload failed";
+        onProgress(files.map((file) => ({ file, progress: 0, status: "error", error: message })));
+      }
+      throw err;
+    }
+  }
+  async downloadFile(path) {
+    return this.request("download", { path }, { responseType: "blob", fallbackError: "Failed to download file" });
+  }
+  async saveFileContent(path, content) {
+    const formData = new FormData();
+    formData.append("path", path);
+    formData.append("content", content instanceof Blob ? content : new Blob([content], { type: "text/plain" }));
+    const json = await this.request(
+      "save",
+      {},
+      { body: formData, isForm: true, responseType: "json", fallbackError: "Failed to save file" }
+    );
+    return this.mapItemFn(json);
+  }
+  getPreviewUrl(path) {
+    return applyQueryAuthSync(this.auth, buildUrl(this.baseUrl, this.endpoints.preview.url, { path }));
+  }
+  getDownloadUrl(path) {
+    return applyQueryAuthSync(this.auth, buildUrl(this.baseUrl, this.endpoints.download.url, { path }));
+  }
+  async search(path, query) {
+    const json = await this.request("search", { path, q: query }, { responseType: "json", fallbackError: "Failed to search files" });
+    return this.mapListFn(json).map((item) => this.mapItemFn(item));
+  }
+};
+
+// src/adapters/PagedStorageAdapter.ts
+var ROOT_DIRECTORY_ID = "00000000-0000-0000-0000-000000000000";
+var DEFAULT_ENDPOINTS2 = {
+  listDirectories: { url: "/directories/paged", method: "POST" },
+  listFiles: { url: "/files/paged", method: "POST" },
+  createDirectory: { url: "/directories", method: "POST" },
+  updateDirectory: { url: "/directories/{id}", method: "PUT" },
+  deleteDirectory: { url: "/directories/{id}/delete?organizationId={organizationId}", method: "DELETE" },
+  updateFile: { url: "/files/{id}", method: "PUT" },
+  deleteFile: { url: "/files/{id}/delete?organizationId={organizationId}", method: "DELETE" },
+  uploadFile: { url: "/files/upload", method: "POST" },
+  updateFileContent: { url: "/files/{id}/upload", method: "PUT" },
+  viewFile: { url: "/files/{id}/view", method: "GET" }
+};
+function toUrl(baseUrl, template, params) {
+  let resolved = template;
+  if (params) {
+    for (const [key, value] of Object.entries(params)) {
+      resolved = resolved.split(`{${key}}`).join(encodeURIComponent(value));
+    }
+  }
+  if (/^https?:\/\//i.test(resolved)) return resolved;
+  return `${baseUrl}${resolved.startsWith("/") ? resolved : `/${resolved}`}`;
+}
+function extractItems(raw) {
+  const obj = raw;
+  if (Array.isArray(obj == null ? void 0 : obj.items)) return obj.items;
+  if (Array.isArray(raw)) return raw;
+  return [];
+}
+function str(value) {
+  return typeof value === "string" ? value : void 0;
+}
+function toApiParentId(directoryId, rootDirectoryId) {
+  return directoryId === rootDirectoryId ? null : directoryId;
+}
+function joinPath(parentPath, name) {
+  const safeName = name || "(isimsiz)";
+  return parentPath === "/" ? `/${safeName}` : `${parentPath}/${safeName}`;
+}
+function defaultMapDirectory(raw, parentPath) {
+  var _a, _b, _c, _d;
+  const id = (_a = str(raw.id)) != null ? _a : "";
+  const name = (_b = str(raw.name)) != null ? _b : "(isimsiz klasor)";
+  const createdAt = (_c = str(raw.createdDateTime)) != null ? _c : (/* @__PURE__ */ new Date()).toISOString();
+  return {
+    id,
+    name,
+    isDirectory: true,
+    size: 0,
+    mimeType: "application/folder",
+    path: joinPath(parentPath, name),
+    parentPath,
+    createdAt,
+    modifiedAt: (_d = str(raw.updatedDateTime)) != null ? _d : createdAt
+  };
+}
+function defaultMapFile(raw, parentPath) {
+  var _a, _b, _c;
+  const id = (_a = str(raw.id)) != null ? _a : "";
+  const originalFileName = str(raw.originalFileName);
+  const name = originalFileName && originalFileName.trim() || str(raw.fileName) || "(isimsiz dosya)";
+  const createdAt = (_b = str(raw.createdDateTime)) != null ? _b : (/* @__PURE__ */ new Date()).toISOString();
+  return {
+    id,
+    name,
+    isDirectory: false,
+    size: typeof raw.size === "number" ? raw.size : 0,
+    mimeType: str(raw.contentType) || "application/octet-stream",
+    path: joinPath(parentPath, name),
+    parentPath,
+    createdAt,
+    modifiedAt: (_c = str(raw.updatedDateTime)) != null ? _c : createdAt
+  };
+}
+var NOT_CONFIGURED = (op) => () => {
+  throw new Error(
+    `PagedStorageAdapter: '${op}' endpoint henuz yapilandirilmadi. Bu adapter su an sadece listeleme (listFiles) destekliyor - once bu islemin endpoint sozlesmesini paylasin.`
+  );
+};
+var PagedStorageAdapter = class {
+  constructor(config) {
+    /** Last-listed raw DTO per id, needed to PUT a full entity back on rename (see {@link renameItem}). */
+    this.itemCache = /* @__PURE__ */ new Map();
+    /**
+     * FileItem.path (a readable name hierarchy, e.g. `/Turpak.FileTransfer/Versions`)
+     * is what Breadcrumb/Sidebar display and what `listFiles`/`deleteItems`/`renameItem`
+     * receive back from the UI - but every request to this backend needs the real
+     * directory/file id. These two maps translate between them; seeded with the root.
+     * Populated as items are listed/created/uploaded, so an id can only be resolved
+     * for a path the UI has already seen (matches normal navigate-then-act usage).
+     */
+    this.idByPath = /* @__PURE__ */ new Map();
+    this.pathById = /* @__PURE__ */ new Map();
+    this.moveItems = NOT_CONFIGURED("moveItems");
+    this.copyItems = NOT_CONFIGURED("copyItems");
+    this.getDownloadUrl = () => "";
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
+    this.baseUrl = config.baseUrl.replace(/\/$/, "");
+    this.auth = (_a = config.auth) != null ? _a : {};
+    this.staticFilters = (_b = config.staticFilters) != null ? _b : {};
+    this.rootDirectoryId = (_c = config.rootDirectoryId) != null ? _c : ROOT_DIRECTORY_ID;
+    this.idByPath.set("/", this.rootDirectoryId);
+    this.pathById.set(this.rootDirectoryId, "/");
+    this.pageSize = (_d = config.pageSize) != null ? _d : 200;
+    this.endpoints = __spreadValues(__spreadValues({}, DEFAULT_ENDPOINTS2), config.endpoints);
+    this.headersConfig = config.headers;
+    this.credentials = config.credentials;
+    this.mapDirectory = (_e = config.mapDirectory) != null ? _e : defaultMapDirectory;
+    this.mapFile = (_f = config.mapFile) != null ? _f : defaultMapFile;
+    this.buildListDirectoriesBody = (_g = config.buildListDirectoriesBody) != null ? _g : ((directoryId, { pageSize, staticFilters }) => __spreadValues(__spreadProps(__spreadValues({
+      page: 1,
+      pageSize
+    }, staticFilters), {
+      isActive: true,
+      deleted: false
+    }), directoryId !== null ? { parentDirectoryId: directoryId } : {}));
+    this.buildListFilesBody = (_h = config.buildListFilesBody) != null ? _h : ((directoryId, { pageSize, staticFilters }) => __spreadValues(__spreadProps(__spreadValues({
+      page: 1,
+      pageSize
+    }, staticFilters), {
+      isActive: true,
+      deleted: false
+    }), directoryId !== null ? { directoryId } : {}));
+    this.defaultVisibilityType = (_i = config.defaultVisibilityType) != null ? _i : 0;
+    this.buildCreateDirectoryBody = (_j = config.buildCreateDirectoryBody) != null ? _j : ((name, parentDirectoryId, { staticFilters, path }) => __spreadProps(__spreadValues({}, staticFilters), {
+      name,
+      path,
+      parentDirectoryId,
+      isActive: true,
+      deleted: false,
+      id: ROOT_DIRECTORY_ID
+    }));
+    this.buildUploadForm = (_k = config.buildUploadForm) != null ? _k : ((file, directoryId, { defaultVisibilityType, staticFilters }) => {
+      const form = new FormData();
+      for (const [key, value] of Object.entries(staticFilters)) {
+        form.append(key, String(value));
+      }
+      form.append("directoryId", directoryId);
+      form.append("file", file);
+      form.append("visibilityType", String(defaultVisibilityType));
+      return form;
+    });
+    this.parseErrorMessage = (_l = config.parseErrorMessage) != null ? _l : defaultParseErrorMessage;
+  }
+  /** `organizationId` from `staticFilters`, for endpoints (delete) that need it as a query param rather than in the body. */
+  get organizationIdParam() {
+    var _a;
+    return (_a = str(this.staticFilters.organizationId)) != null ? _a : "";
+  }
+  async request(endpoint, urlParams, options) {
+    var _a, _b, _c;
+    const staticHeaders = typeof this.headersConfig === "function" ? await this.headersConfig() : (_a = this.headersConfig) != null ? _a : {};
+    const extraHeaders = options.body !== void 0 && !options.isForm ? __spreadProps(__spreadValues({}, staticHeaders), { "Content-Type": "application/json" }) : staticHeaders;
+    const headers = await buildAuthHeaders(this.auth, extraHeaders);
+    const url = await applyQueryAuth(this.auth, toUrl(this.baseUrl, endpoint.url, urlParams));
+    const res = await fetch(url, {
+      method: (_b = endpoint.method) != null ? _b : "POST",
+      headers,
+      credentials: this.credentials,
+      body: options.body === void 0 ? void 0 : options.isForm ? options.body : JSON.stringify(options.body)
+    });
+    if (shouldRetryOnUnauthorized(this.auth, res.status, (_c = options.attempt) != null ? _c : 0)) {
+      return this.request(endpoint, urlParams, __spreadProps(__spreadValues({}, options), { attempt: 1 }));
+    }
+    if (!res.ok) {
+      throw new Error(await this.parseErrorMessage(res, options.fallbackError));
+    }
+    if (options.responseType === "none") return void 0;
+    if (options.responseType === "blob") return res.blob();
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  }
+  /** Resolves a displayed name-path (from the UI) back to the backend's real id. */
+  resolveId(path) {
+    const id = this.idByPath.get(path);
+    if (!id) {
+      throw new Error(`PagedStorageAdapter: '${path}' icin id onbellekte yok (once klasoru listeleyip tekrar deneyin).`);
+    }
+    return id;
+  }
+  /** Records the id<->path mapping for an item just returned by the backend, so later operations on it (navigate/delete/rename) can resolve its id from the path the UI shows. */
+  registerItem(kind, id, raw, item) {
+    this.itemCache.set(id, { kind, raw });
+    this.idByPath.set(item.path, id);
+    this.pathById.set(id, item.path);
+    return item;
+  }
+  async listFiles(path) {
+    const directoryId = this.resolveId(path);
+    const ctx = { pageSize: this.pageSize, staticFilters: this.staticFilters };
+    const apiDirectoryId = toApiParentId(directoryId, this.rootDirectoryId);
+    const [directoriesRaw, filesRaw] = await Promise.all([
+      this.request(this.endpoints.listDirectories, void 0, {
+        body: this.buildListDirectoriesBody(apiDirectoryId, ctx),
+        responseType: "json",
+        fallbackError: "Klasorler listelenemedi"
+      }),
+      this.request(this.endpoints.listFiles, void 0, {
+        body: this.buildListFilesBody(apiDirectoryId, ctx),
+        responseType: "json",
+        fallbackError: "Dosyalar listelenemedi"
+      })
+    ]);
+    const directories = extractItems(directoriesRaw).filter((d) => {
+      var _a;
+      return ((_a = d.parentDirectoryId) != null ? _a : this.rootDirectoryId) === directoryId;
+    });
+    const files = extractItems(filesRaw).filter((f) => {
+      var _a;
+      return ((_a = f.directoryId) != null ? _a : this.rootDirectoryId) === directoryId;
+    });
+    return [
+      ...directories.map((raw) => {
+        var _a;
+        return this.registerItem("directory", (_a = str(raw.id)) != null ? _a : "", raw, this.mapDirectory(raw, path));
+      }),
+      ...files.map((raw) => {
+        var _a;
+        return this.registerItem("file", (_a = str(raw.id)) != null ? _a : "", raw, this.mapFile(raw, path));
+      })
+    ];
+  }
+  async createFolder(path, name) {
+    var _a;
+    const parentDirectoryId = this.resolveId(path);
+    const backendPath = joinPath(path, name).replace(/^\/+/, "");
+    const body = this.buildCreateDirectoryBody(name, parentDirectoryId, {
+      defaultVisibilityType: this.defaultVisibilityType,
+      staticFilters: this.staticFilters,
+      path: backendPath
+    });
+    const raw = await this.request(this.endpoints.createDirectory, void 0, {
+      body,
+      responseType: "json",
+      fallbackError: "Klasor olusturulamadi"
+    });
+    return this.registerItem("directory", (_a = str(raw.id)) != null ? _a : "", raw, this.mapDirectory(raw, path));
+  }
+  async deleteItems(targets) {
+    for (const target of targets) {
+      const id = this.resolveId(target.path);
+      const endpoint = target.isDirectory ? this.endpoints.deleteDirectory : this.endpoints.deleteFile;
+      await this.request(endpoint, { id, organizationId: this.organizationIdParam }, {
+        responseType: "none",
+        fallbackError: `Silinemedi: ${target.path}`
+      });
+      this.itemCache.delete(id);
+      this.idByPath.delete(target.path);
+      this.pathById.delete(id);
+    }
+  }
+  async renameItem(path, newName) {
+    const id = this.resolveId(path);
+    const cached = this.itemCache.get(id);
+    if (!cached) {
+      throw new Error(
+        "Bu oge yeniden adlandirilamadi: guncel veri onbellekte yok (klasoru yenileyip tekrar deneyin)."
+      );
+    }
+    const parentPath = path.slice(0, path.lastIndexOf("/")) || "/";
+    this.idByPath.delete(path);
+    if (cached.kind === "directory") {
+      const body2 = __spreadProps(__spreadValues({}, cached.raw), { name: newName });
+      const raw2 = await this.request(
+        this.endpoints.updateDirectory,
+        { id },
+        { body: body2, responseType: "json", fallbackError: "Klasor guncellenemedi" }
+      );
+      return this.registerItem("directory", id, __spreadProps(__spreadValues({}, raw2), { name: newName }), this.mapDirectory(__spreadProps(__spreadValues({}, raw2), { name: newName }), parentPath));
+    }
+    const body = __spreadProps(__spreadValues({}, cached.raw), { fileName: newName, originalFileName: newName });
+    const raw = await this.request(
+      this.endpoints.updateFile,
+      { id },
+      { body, responseType: "json", fallbackError: "Dosya guncellenemedi" }
+    );
+    const patchedRaw = __spreadProps(__spreadValues({}, raw), { fileName: newName, originalFileName: newName });
+    return this.registerItem("file", id, patchedRaw, this.mapFile(patchedRaw, parentPath));
+  }
+  async uploadFiles(path, files, onProgress) {
+    var _a;
+    const directoryId = this.resolveId(path);
+    const uploaded = [];
+    if (onProgress) {
+      onProgress(files.map((file) => ({ file, progress: 0, status: "uploading" })));
+    }
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      try {
+        const form = this.buildUploadForm(file, directoryId, {
+          defaultVisibilityType: this.defaultVisibilityType,
+          staticFilters: this.staticFilters
+        });
+        const raw = await this.request(this.endpoints.uploadFile, void 0, {
+          body: form,
+          isForm: true,
+          responseType: "json",
+          fallbackError: `Yuklenemedi: ${file.name}`
+        });
+        uploaded.push(this.registerItem("file", (_a = str(raw.id)) != null ? _a : "", raw, this.mapFile(raw, path)));
+        if (onProgress) {
+          onProgress(
+            files.map((f, idx) => ({ file: f, progress: idx <= i ? 100 : 0, status: idx <= i ? "success" : "pending" }))
+          );
+        }
+      } catch (err) {
+        if (onProgress) {
+          const message = err instanceof Error ? err.message : "Upload failed";
+          onProgress(
+            files.map((f, idx) => ({
+              file: f,
+              progress: idx < i ? 100 : 0,
+              status: idx < i ? "success" : idx === i ? "error" : "pending",
+              error: idx === i ? message : void 0
+            }))
+          );
+        }
+        throw err;
+      }
+    }
+    return uploaded;
+  }
+  /**
+   * Satisfies the required interface, but this backend needs a header-based
+   * token that a plain `<img>`/`<video>`/`<iframe> src` can't carry - the
+   * preview modal uses `getPreviewBlob()` instead and never reads this URL.
+   * No token is embedded here, so treat this as informational only.
+   */
+  getPreviewUrl(path) {
+    const id = this.idByPath.get(path);
+    return id ? toUrl(this.baseUrl, this.endpoints.viewFile.url, { id }) : "";
+  }
+  async downloadFile(path) {
+    const id = this.resolveId(path);
+    return this.request(this.endpoints.viewFile, { id }, {
+      responseType: "blob",
+      fallbackError: `Dosya alinamadi: ${path}`
+    });
+  }
+  /** Preview modal uses this (Authorization header) instead of getPreviewUrl() as <img>/<video>/<iframe> src. */
+  getPreviewBlob(path) {
+    return this.downloadFile(path);
+  }
+  /**
+   * Existing file at `path`: PUT its content via `updateFileContent` (keeps
+   * the same id/directory/URLs). New file (e.g. "Save As" to a path that
+   * doesn't exist yet): POST via `uploadFile`, same as `uploadFiles`.
+   */
+  async saveFileContent(path, content) {
+    var _a, _b;
+    const lastSlash = path.lastIndexOf("/");
+    const parentPath = lastSlash <= 0 ? "/" : path.slice(0, lastSlash);
+    const fileName = path.slice(lastSlash + 1);
+    const directoryId = this.resolveId(parentPath);
+    const existingId = this.idByPath.get(path);
+    const file = content instanceof Blob ? new File([content], fileName, { type: content.type || "application/octet-stream" }) : new File([content], fileName, { type: "text/plain" });
+    const form = this.buildUploadForm(file, directoryId, {
+      defaultVisibilityType: this.defaultVisibilityType,
+      staticFilters: this.staticFilters
+    });
+    if (existingId) {
+      const cached = this.itemCache.get(existingId);
+      const raw2 = await this.request(this.endpoints.updateFileContent, { id: existingId }, {
+        body: form,
+        isForm: true,
+        responseType: "json",
+        fallbackError: `Dosya guncellenemedi: ${path}`
+      });
+      const effectiveRaw = raw2 != null ? raw2 : __spreadProps(__spreadValues({}, (_a = cached == null ? void 0 : cached.raw) != null ? _a : {}), {
+        id: existingId,
+        size: file.size,
+        contentType: file.type,
+        updatedDateTime: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      return this.registerItem("file", existingId, effectiveRaw, this.mapFile(effectiveRaw, parentPath));
+    }
+    const raw = await this.request(this.endpoints.uploadFile, void 0, {
+      body: form,
+      isForm: true,
+      responseType: "json",
+      fallbackError: `Dosya kaydedilemedi: ${path}`
+    });
+    return this.registerItem("file", (_b = str(raw.id)) != null ? _b : "", raw, this.mapFile(raw, parentPath));
+  }
+};
+
+export { ApiAdapter, FileManager, FileManagerProvider, PagedStorageAdapter, ROOT_DIRECTORY_ID, RestAdapter, SupabaseAdapter, filterFiles, formatDate, formatFileSize, getFileExtension, getFileIcon, isPreviewable, sortFiles, useFileManager };
 //# sourceMappingURL=index.mjs.map
 //# sourceMappingURL=index.mjs.map

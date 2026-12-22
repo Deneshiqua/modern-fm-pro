@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-    entry: ['src/index.ts'],
+    entry: ['src/index.ts', 'src/supabase.ts'],
     format: ['esm', 'cjs'],
     dts: true,
     tsconfig: './tsconfig.package.json',
@@ -11,8 +11,6 @@ export default defineConfig({
     bundle: true,
     treeshake: true,
     external: [
-        'next',
-        'next/dynamic',
         'react',
         'react-dom',
         '@monaco-editor/react',

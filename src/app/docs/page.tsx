@@ -515,7 +515,8 @@ return <FileManager adapter={adapter} />;`}
                             ]}
                         />
                         <CodeBlock
-                            code={`import { FileManager, SupabaseAdapter } from 'modern-fm-pro';
+                            code={`import { FileManager } from 'modern-fm-pro';
+import { SupabaseAdapter } from 'modern-fm-pro/supabase';
 import 'modern-fm-pro/styles.css';
 
 const adapter = new SupabaseAdapter({

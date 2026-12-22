@@ -59,6 +59,39 @@ export interface ContextMenuItem {
   action?: () => void;
 }
 
+/** Passed to custom context menu actions. */
+export interface FileManagerActionContext {
+  /** Right-clicked file/folder; `undefined` when the empty area was right-clicked. */
+  item?: FileItem;
+  /** Items the action applies to: the current selection if `item` is part of it, otherwise `[item]` (or the selection for the empty-area menu). */
+  selectedItems: FileItem[];
+  /** Folder currently shown in the file manager. */
+  currentPath: string;
+  /** Reloads the current folder (e.g. after the action changed files on the backend). */
+  refresh: () => Promise<void>;
+}
+
+/** A host-defined entry in the right-click menu. */
+export interface FileManagerContextMenuAction {
+  id: string;
+  label: string;
+  icon?: React.ReactNode;
+  /** Display-only hint shown on the right, e.g. 'Ctrl+K'. */
+  shortcut?: string;
+  /** Render in the danger (red) style. */
+  danger?: boolean;
+  /** Which menu it appears in. Default: 'item'. */
+  scope?: 'item' | 'background' | 'both';
+  /** Where it is placed in the menu. Default: 'bottom'. */
+  position?: 'top' | 'bottom';
+  /** Return `false` to hide the action for this context (e.g. only for folders or images). */
+  visible?: (ctx: FileManagerActionContext) => boolean;
+  /** Show the action but make it unclickable. */
+  disabled?: boolean | ((ctx: FileManagerActionContext) => boolean);
+  /** Called on click; the menu closes first. Errors from async handlers are logged, not thrown. */
+  onClick: (ctx: FileManagerActionContext) => void | Promise<void>;
+}
+
 export interface FileManagerConfig {
   rootPath?: string;
   allowedExtensions?: string[];
@@ -81,6 +114,8 @@ export interface FileManagerConfig {
   onClose?: () => void;
   // Hide system files (.folderkeep, .gitkeep, etc.)
   hideSystemFiles?: boolean;
+  // Custom right-click menu actions (appended to / prepended before the built-in ones)
+  contextMenuActions?: FileManagerContextMenuAction[];
   // Supabase Storage Configuration (Optional)
   supabase?: {
     url: string;

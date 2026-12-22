@@ -1,6 +1,6 @@
 'use client';
 
-import type { ContextMenuPosition, FileItem } from '@/types';
+import type { ContextMenuPosition, FileItem, FileManagerActionContext, FileManagerContextMenuAction } from '@/types';
 import {
     CheckIcon,
     CopyIcon,
@@ -54,6 +54,7 @@ export function ContextMenu({ position, item, onClose }: ContextMenuProps) {
         pasteItems,
         downloadFile,
         selectItem,
+        refreshFiles,
     } = useFileManager();
 
     const hasClipboard = state.clipboard.items.length > 0;
@@ -126,6 +127,55 @@ export function ContextMenu({ position, item, onClose }: ContextMenuProps) {
         }
     };
 
+    const actionItems: FileItem[] =
+        item && state.selectedItems.some((selected) => selected.id === item.id)
+            ? state.selectedItems
+            : item
+              ? [item]
+              : state.selectedItems;
+
+    const actionContext: FileManagerActionContext = {
+        item,
+        selectedItems: actionItems,
+        currentPath: state.currentPath,
+        refresh: refreshFiles,
+    };
+
+    const customActions = (config.contextMenuActions ?? []).filter((action) => {
+        const scope = action.scope ?? 'item';
+        if (scope !== 'both' && scope !== (item ? 'item' : 'background')) return false;
+        return action.visible ? action.visible(actionContext) : true;
+    });
+    const topActions = customActions.filter((action) => action.position === 'top');
+    const bottomActions = customActions.filter((action) => action.position !== 'top');
+
+    const runCustomAction = (action: FileManagerContextMenuAction) => {
+        onClose();
+        Promise.resolve()
+            .then(() => action.onClick(actionContext))
+            .catch((error) => console.error(`[modern-fm-pro] Context menu action "${action.id}" failed:`, error));
+    };
+
+    const renderCustomActions = (actions: FileManagerContextMenuAction[]) =>
+        actions.map((action) => {
+            const isDisabled =
+                typeof action.disabled === 'function' ? action.disabled(actionContext) : action.disabled === true;
+            return (
+                <button
+                    key={action.id}
+                    type="button"
+                    className={action.danger ? styles.menuItemDanger : styles.menuItem}
+                    disabled={isDisabled}
+                    style={isDisabled ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
+                    onClick={() => runCustomAction(action)}
+                >
+                    <span className={styles.menuItemIcon}>{action.icon}</span>
+                    <span className={styles.menuItemLabel}>{action.label}</span>
+                    {action.shortcut && <span className={styles.menuItemShortcut}>{action.shortcut}</span>}
+                </button>
+            );
+        });
+
     const menu = (
         <div
             data-fm-root="true"
@@ -139,6 +189,12 @@ export function ContextMenu({ position, item, onClose }: ContextMenuProps) {
                 className={styles.menu}
                 style={{ left: position.x, top: position.y }}
             >
+                {topActions.length > 0 && (
+                    <>
+                        {renderCustomActions(topActions)}
+                        <div className={styles.menuSeparator} />
+                    </>
+                )}
                 {item ? (
                     <>
                         {/* File/folder specific actions */}
@@ -261,6 +317,12 @@ export function ContextMenu({ position, item, onClose }: ContextMenuProps) {
                                 </button>
                             </>
                         )}
+                    </>
+                )}
+                {bottomActions.length > 0 && (
+                    <>
+                        <div className={styles.menuSeparator} />
+                        {renderCustomActions(bottomActions)}
                     </>
                 )}
             </div>

@@ -1,6 +1,6 @@
 {
   "name": "modern-fm-pro",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "private": false,
   "homepage": "https://github.com/deneshiqua/modern-fm-pro",
   "repository": {
@@ -17,11 +17,23 @@
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "supabase": [
+        "./dist/supabase.d.ts"
+      ]
+    }
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.mjs",
       "require": "./dist/index.js"
+    },
+    "./supabase": {
+      "types": "./dist/supabase.d.ts",
+      "import": "./dist/supabase.mjs",
+      "require": "./dist/supabase.js"
     },
     "./styles.css": {
       "default": "./dist/index.css"
@@ -66,7 +78,6 @@
     "typescript": "^5"
   },
   "peerDependencies": {
-    "next": "^16.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "@supabase/supabase-js": "^2.101.1"

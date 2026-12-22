@@ -3,7 +3,7 @@
 // ============================================
 
 import type { DeleteItemTarget, FileItem, FileManagerAdapter, UploadProgress } from '@/types';
-import { SupabaseClient, createClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { normalizeManagerPath, sanitizeStorageFileName, toStoragePath } from '@/utils/helpers';
 
 export interface SupabaseAdapterConfig {
@@ -41,19 +41,37 @@ function isStorageFolder(item: SupabaseFileObject): boolean {
 }
 
 export class SupabaseAdapter implements FileManagerAdapter {
-    private supabase: SupabaseClient;
+    private client: SupabaseClient | null;
+    private clientPromise: Promise<SupabaseClient> | null = null;
+    private url: string;
+    private anonKey: string;
     private bucketName: string;
 
     constructor(config: SupabaseAdapterConfig) {
-        this.supabase = config.supabase ?? createClient(config.url, config.anonKey);
+        this.client = config.supabase ?? null;
+        this.url = config.url;
+        this.anonKey = config.anonKey;
         this.bucketName = config.bucketName;
+    }
+
+    // `@supabase/supabase-js` is an optional peer: load it on first use so apps that never
+    // use SupabaseAdapter don't need it installed (a static import breaks their builds).
+    private getClient(): Promise<SupabaseClient> {
+        if (this.client) return Promise.resolve(this.client);
+        if (!this.clientPromise) {
+            this.clientPromise = import('@supabase/supabase-js').then(({ createClient }) => {
+                this.client = createClient(this.url, this.anonKey);
+                return this.client;
+            });
+        }
+        return this.clientPromise;
     }
 
     async listFiles(path: string): Promise<FileItem[]> {
         const storagePath = toStoragePath(path);
         const parentPath = normalizeManagerPath(path);
 
-        const { data, error } = await this.supabase.storage
+        const { data, error } = await (await this.getClient()).storage
             .from(this.bucketName)
             .list(storagePath, {
                 limit: 1000,
@@ -93,7 +111,7 @@ export class SupabaseAdapter implements FileManagerAdapter {
             ? `${storagePath}/${name}/${FOLDER_PLACEHOLDER_FILE}`
             : `${name}/${FOLDER_PLACEHOLDER_FILE}`;
 
-        const { error } = await this.supabase.storage
+        const { error } = await (await this.getClient()).storage
             .from(this.bucketName)
             .upload(
                 folderPath,
@@ -157,7 +175,7 @@ export class SupabaseAdapter implements FileManagerAdapter {
         const limit = 100;
 
         while (true) {
-            const { data: items, error } = await this.supabase.storage
+            const { data: items, error } = await (await this.getClient()).storage
                 .from(this.bucketName)
                 .list(prefix, {
                     limit,
@@ -207,7 +225,7 @@ export class SupabaseAdapter implements FileManagerAdapter {
 
         for (let i = 0; i < normalized.length; i += batchSize) {
             const batch = normalized.slice(i, i + batchSize);
-            const { error } = await this.supabase.storage
+            const { error } = await (await this.getClient()).storage
                 .from(this.bucketName)
                 .remove(batch);
 
@@ -225,7 +243,7 @@ export class SupabaseAdapter implements FileManagerAdapter {
         const parentPath = pathParts.join('/');
         const newPath = parentPath ? `${parentPath}/${newName}` : newName;
 
-        const { error: moveError } = await this.supabase.storage
+        const { error: moveError } = await (await this.getClient()).storage
             .from(this.bucketName)
             .move(normalizedPath, newPath);
 
@@ -234,7 +252,7 @@ export class SupabaseAdapter implements FileManagerAdapter {
         }
 
         // Fetch the updated item info
-        const { data, error } = await this.supabase.storage
+        const { data, error } = await (await this.getClient()).storage
             .from(this.bucketName)
             .list(parentPath, {
                 search: newName,
@@ -277,7 +295,7 @@ export class SupabaseAdapter implements FileManagerAdapter {
             const fileName = normalizedSource.split('/').pop();
             const destination = normalizedTarget ? `${normalizedTarget}/${fileName}` : fileName!;
 
-            const { error } = await this.supabase.storage
+            const { error } = await (await this.getClient()).storage
                 .from(this.bucketName)
                 .move(normalizedSource, destination);
 
@@ -295,7 +313,7 @@ export class SupabaseAdapter implements FileManagerAdapter {
             const fileName = normalizedSource.split('/').pop();
             const destination = normalizedTarget ? `${normalizedTarget}/${fileName}` : fileName!;
 
-            const { error } = await this.supabase.storage
+            const { error } = await (await this.getClient()).storage
                 .from(this.bucketName)
                 .copy(normalizedSource, destination);
 
@@ -328,7 +346,7 @@ export class SupabaseAdapter implements FileManagerAdapter {
                 );
             }
 
-            const { error } = await this.supabase.storage
+            const { error } = await (await this.getClient()).storage
                 .from(this.bucketName)
                 .upload(filePath, file, {
                     contentType: file.type,
@@ -379,7 +397,7 @@ export class SupabaseAdapter implements FileManagerAdapter {
     async downloadFile(path: string): Promise<Blob> {
         const normalizedPath = path.startsWith('/') ? path.slice(1) : path;
 
-        const { data, error } = await this.supabase.storage
+        const { data, error } = await (await this.getClient()).storage
             .from(this.bucketName)
             .download(normalizedPath);
 
@@ -402,11 +420,11 @@ export class SupabaseAdapter implements FileManagerAdapter {
 
         // Storage RLS often allows INSERT/DELETE but not UPDATE; upsert needs UPDATE.
         // Replace existing object via remove + upload instead.
-        await this.supabase.storage
+        await (await this.getClient()).storage
             .from(this.bucketName)
             .remove([storagePath]);
 
-        const { error } = await this.supabase.storage
+        const { error } = await (await this.getClient()).storage
             .from(this.bucketName)
             .upload(storagePath, blob, {
                 contentType: blob.type || 'application/octet-stream',
@@ -436,11 +454,17 @@ export class SupabaseAdapter implements FileManagerAdapter {
     getPreviewUrl(path: string): string {
         const storagePath = toStoragePath(path);
 
-        const { data } = this.supabase.storage
-            .from(this.bucketName)
-            .getPublicUrl(storagePath);
+        if (this.client) {
+            const { data } = this.client.storage
+                .from(this.bucketName)
+                .getPublicUrl(storagePath);
+            return data.publicUrl;
+        }
 
-        return data.publicUrl;
+        // Same URL shape as supabase-js `getPublicUrl`, usable before the client is loaded
+        return encodeURI(
+            `${this.url.replace(/\/+$/, '')}/storage/v1/object/public/${this.bucketName}/${storagePath.replace(/^\/+/, '')}`
+        );
     }
 
     getDownloadUrl(path: string): string {
@@ -451,7 +475,7 @@ export class SupabaseAdapter implements FileManagerAdapter {
     async search(path: string, query: string): Promise<FileItem[]> {
         const storagePath = toStoragePath(path);
 
-        const { data, error } = await this.supabase.storage
+        const { data, error } = await (await this.getClient()).storage
             .from(this.bucketName)
             .list(storagePath, {
                 limit: 1000,

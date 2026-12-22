@@ -1,6 +1,14 @@
 # Modern File Manager Pro
 
-Modern File Manager Pro is a Next.js file manager component with preview, upload, download, rename, move, copy, text editing, image editing, grid and list views, and pluggable storage adapters.
+Modern File Manager Pro is a React file manager component (Next.js, Vite and other React 19 setups) with preview, upload, download, rename, move, copy, text editing, image editing, grid and list views, and pluggable storage adapters.
+
+## What's New in 0.1.9
+
+- **Framework-agnostic**: the package no longer depends on Next.js. The image editor is loaded with `React.lazy` + a client-only mount guard instead of `next/dynamic`, so it works in Vite (and other non-Next React apps) while keeping the same no-SSR behaviour in Next.js.
+- **`next` removed from `peerDependencies`**: existing Next.js apps are unaffected; non-Next apps no longer get a missing peer warning.
+- **New `modern-fm-pro/supabase` entry**: import `SupabaseAdapter` from `'modern-fm-pro/supabase'`. The root export still works in 0.1.x but is deprecated and will be **removed in 0.2.0**.
+- **Lazy Supabase client**: `@supabase/supabase-js` is loaded on first use inside `SupabaseAdapter`, so Vite apps that don't use it no longer need it installed. (Next.js/Turbopack still resolves it while it is exported from the root entry - this is fully fixed in 0.2.0.)
+- **Custom context menu actions**: add your own right-click entries with `config.contextMenuActions` - see [Custom Context Menu Actions](#custom-context-menu-actions).
 
 ## What's New in 0.1.8
 
@@ -73,16 +81,20 @@ const adapter = new SupabaseAdapter({
 ## Installation
 
 ```bash
-npm install modern-fm-pro@0.1.8
+npm install modern-fm-pro
 ```
 
 If you want Supabase support, install the client library as well (optional peer dependency):
 
 ```bash
-npm install modern-fm-pro@0.1.8 @supabase/supabase-js
+npm install modern-fm-pro @supabase/supabase-js
 ```
 
-`@supabase/supabase-js` is **not** bundled with the package. Without it, `RestAdapter` and the rest of the UI still work; only `SupabaseAdapter` requires the peer package.
+`@supabase/supabase-js` is **not** bundled with the package. Without it, `RestAdapter` and the rest of the UI still work; only `SupabaseAdapter` requires the peer package. Import it from the dedicated entry:
+
+```tsx
+import { SupabaseAdapter } from 'modern-fm-pro/supabase';
+```
 
 ## Quick Start
 
@@ -108,6 +120,42 @@ export default function Page() {
 }
 ```
 
+## Custom Context Menu Actions
+
+Add host-specific entries to the right-click menu. The built-in entries are unchanged; custom ones are added at the bottom (default) or top.
+
+```tsx
+<FileManager
+  adapter={adapter}
+  config={{
+    contextMenuActions: [
+      {
+        id: 'share',
+        label: 'Share link',
+        icon: <ShareIcon size={16} />,
+        scope: 'item',                                  // 'item' | 'background' | 'both' (default 'item')
+        visible: ({ item }) => !!item && !item.isDirectory,
+        onClick: async ({ item }) => {
+          await navigator.clipboard.writeText(myShareUrl(item!.id));
+        },
+      },
+      {
+        id: 'sync',
+        label: 'Sync folder',
+        scope: 'background',
+        position: 'top',
+        onClick: async ({ currentPath, refresh }) => {
+          await mySync(currentPath);
+          await refresh();
+        },
+      },
+    ],
+  }}
+/>
+```
+
+Each handler receives `{ item, selectedItems, currentPath, refresh }`: `item` is the right-clicked entry (`undefined` for the empty-area menu) and `selectedItems` is the selection the action should apply to. Other options: `shortcut` (display only), `danger`, `disabled` (boolean or function).
+
 ## Adapters
 
 ### RestAdapter
@@ -125,7 +173,8 @@ It is not a hosted storage layer by itself.
 ### SupabaseAdapter
 
 ```tsx
-import { FileManager, SupabaseAdapter } from 'modern-fm-pro';
+import { FileManager } from 'modern-fm-pro';
+import { SupabaseAdapter } from 'modern-fm-pro/supabase';
 import 'modern-fm-pro/styles.css';
 
 const adapter = new SupabaseAdapter({
