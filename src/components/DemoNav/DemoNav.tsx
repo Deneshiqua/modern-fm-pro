@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
-const PACKAGE_VERSION = '0.1.8';
+import { PACKAGE_VERSION } from '@/demoVersion';
 
 type DemoNavProps = {
     adapterLabel?: string | null;

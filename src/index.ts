@@ -10,9 +10,7 @@ export { FileManagerProvider, useFileManager } from './context/FileManagerContex
 
 // Adapter
 export { RestAdapter } from './adapters/RestAdapter';
-// Deprecated: import from 'modern-fm-pro/supabase' instead; this root export will be removed in 0.2.0.
-export { SupabaseAdapter } from './adapters/SupabaseAdapter';
-export type { SupabaseAdapterConfig } from './adapters/SupabaseAdapter';
+// SupabaseAdapter: import from 'modern-fm-pro/supabase' (keeps @supabase/supabase-js out of this entry)
 export { ApiAdapter } from './adapters/ApiAdapter';
 export type {
     ApiAdapterConfig,

@@ -1,5 +1,3 @@
-import { SupabaseClient } from '@supabase/supabase-js';
-
 type ViewMode = 'grid' | 'list';
 type SortField = 'name' | 'size' | 'type' | 'modifiedAt';
 type SortOrder = 'asc' | 'desc';
@@ -213,37 +211,4 @@ type FileManagerAction = {
     payload: FileItem[];
 };
 
-interface SupabaseAdapterConfig {
-    url: string;
-    anonKey: string;
-    bucketName: string;
-    /** Use a session-aware client (e.g. createBrowserClient) when provided */
-    supabase?: SupabaseClient;
-}
-declare class SupabaseAdapter implements FileManagerAdapter {
-    private client;
-    private clientPromise;
-    private url;
-    private anonKey;
-    private bucketName;
-    constructor(config: SupabaseAdapterConfig);
-    private getClient;
-    listFiles(path: string): Promise<FileItem[]>;
-    createFolder(path: string, name: string): Promise<FileItem>;
-    deleteItems(targets: DeleteItemTarget[]): Promise<void>;
-    private deleteFolder;
-    private collectFilePathsUnderPrefix;
-    private normalizeObjectKey;
-    private removeStorageObjects;
-    renameItem(path: string, newName: string): Promise<FileItem>;
-    moveItems(sourcePaths: string[], targetPath: string): Promise<void>;
-    copyItems(sourcePaths: string[], targetPath: string): Promise<void>;
-    uploadFiles(path: string, files: File[], onProgress?: (progress: UploadProgress[]) => void): Promise<FileItem[]>;
-    downloadFile(path: string): Promise<Blob>;
-    saveFileContent(path: string, content: string | Blob): Promise<FileItem>;
-    getPreviewUrl(path: string): string;
-    getDownloadUrl(path: string): string;
-    search(path: string, query: string): Promise<FileItem[]>;
-}
-
-export { type ClipboardState as C, type DeleteItemTarget as D, type FileManagerAdapter as F, type ModalType as M, type SortConfig as S, type ThemeMode as T, type UploadProgress as U, type ViewMode as V, type FileManagerConfig as a, type FileManagerState as b, type FileManagerAction as c, type FileItem as d, type FileCategory as e, type ContextMenuItem as f, type ContextMenuPosition as g, type FileManagerActionContext as h, type FileManagerContextMenuAction as i, type SortField as j, type SortOrder as k, SupabaseAdapter as l, type SupabaseAdapterConfig as m };
+export type { ClipboardState as C, DeleteItemTarget as D, FileManagerAdapter as F, ModalType as M, SortConfig as S, ThemeMode as T, UploadProgress as U, ViewMode as V, FileManagerConfig as a, FileManagerState as b, FileManagerAction as c, FileItem as d, FileCategory as e, ContextMenuItem as f, ContextMenuPosition as g, FileManagerActionContext as h, FileManagerContextMenuAction as i, SortField as j, SortOrder as k };

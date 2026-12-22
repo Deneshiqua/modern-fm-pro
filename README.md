@@ -2,11 +2,26 @@
 
 Modern File Manager Pro is a React file manager component (Next.js, Vite and other React 19 setups) with preview, upload, download, rename, move, copy, text editing, image editing, grid and list views, and pluggable storage adapters.
 
+## What's New in 0.2.0
+
+- **Breaking: `SupabaseAdapter` is no longer exported from the root entry.** Import it from `'modern-fm-pro/supabase'`. The root entry no longer references `@supabase/supabase-js` at all, so apps that don't use Supabase build without it in every bundler, including Next.js/Turbopack.
+- **Demo/docs**: the version shown on the demo site is read from `package.json`.
+
+### Migrating from 0.1.x
+
+```diff
+- import { FileManager, SupabaseAdapter } from 'modern-fm-pro';
++ import { FileManager } from 'modern-fm-pro';
++ import { SupabaseAdapter } from 'modern-fm-pro/supabase';
+```
+
+`SupabaseAdapterConfig` moved the same way. Nothing else changed - if you don't use `SupabaseAdapter`, no code changes are needed.
+
 ## What's New in 0.1.9
 
 - **Framework-agnostic**: the package no longer depends on Next.js. The image editor is loaded with `React.lazy` + a client-only mount guard instead of `next/dynamic`, so it works in Vite (and other non-Next React apps) while keeping the same no-SSR behaviour in Next.js.
 - **`next` removed from `peerDependencies`**: existing Next.js apps are unaffected; non-Next apps no longer get a missing peer warning.
-- **New `modern-fm-pro/supabase` entry**: import `SupabaseAdapter` from `'modern-fm-pro/supabase'`. The root export still works in 0.1.x but is deprecated and will be **removed in 0.2.0**.
+- **New `modern-fm-pro/supabase` entry**: import `SupabaseAdapter` from `'modern-fm-pro/supabase'`. The root export still works in 0.1.x but is deprecated and was **removed in 0.2.0**.
 - **Lazy Supabase client**: `@supabase/supabase-js` is loaded on first use inside `SupabaseAdapter`, so Vite apps that don't use it no longer need it installed. (Next.js/Turbopack still resolves it while it is exported from the root entry - this is fully fixed in 0.2.0.)
 - **Custom context menu actions**: add your own right-click entries with `config.contextMenuActions` - see [Custom Context Menu Actions](#custom-context-menu-actions).
 

@@ -1,7 +1,6 @@
-import { F as FileManagerAdapter, a as FileManagerConfig, b as FileManagerState, c as FileManagerAction, d as FileItem, V as ViewMode, S as SortConfig, e as FileCategory, M as ModalType, D as DeleteItemTarget, U as UploadProgress } from './supabase-ytaE54VD.js';
-export { C as ClipboardState, f as ContextMenuItem, g as ContextMenuPosition, h as FileManagerActionContext, i as FileManagerContextMenuAction, j as SortField, k as SortOrder, l as SupabaseAdapter, m as SupabaseAdapterConfig, T as ThemeMode } from './supabase-ytaE54VD.js';
+import { F as FileManagerAdapter, a as FileManagerConfig, b as FileManagerState, c as FileManagerAction, d as FileItem, V as ViewMode, S as SortConfig, e as FileCategory, M as ModalType, D as DeleteItemTarget, U as UploadProgress } from './index-m04QW3sc.js';
+export { C as ClipboardState, f as ContextMenuItem, g as ContextMenuPosition, h as FileManagerActionContext, i as FileManagerContextMenuAction, j as SortField, k as SortOrder, T as ThemeMode } from './index-m04QW3sc.js';
 import React from 'react';
-import '@supabase/supabase-js';
 
 interface FileManagerProps {
     adapter: FileManagerAdapter;

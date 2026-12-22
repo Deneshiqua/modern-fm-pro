@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 
 import { DemoNav } from '@/components/DemoNav/DemoNav';
+import { PACKAGE_VERSION } from '@/demoVersion';
 import styles from './docs.module.css';
 
 const TOC = [
@@ -127,10 +128,10 @@ export default function DocsPage() {
 
                 <main className={styles.content}>
                     <header className={styles.hero}>
-                        <span className={styles.heroEyebrow}>Dokumantasyon · modern-fm-pro@0.1.8</span>
+                        <span className={styles.heroEyebrow}>Dokumantasyon · modern-fm-pro@{PACKAGE_VERSION}</span>
                         <h2>Modern File Manager Pro</h2>
                         <p>
-                            Next.js icin dosya yoneticisi bileseni. Preview, upload, rename, move, copy,
+                            React icin (Next.js, Vite...) dosya yoneticisi bileseni. Preview, upload, rename, move, copy,
                             metin/gorsel duzenleme ve pluggable storage adapter&apos;lari destekler.
                         </p>
                     </header>
@@ -143,15 +144,15 @@ export default function DocsPage() {
                         </p>
                         <CodeBlock
                             lang="bash"
-                            code={`npm install modern-fm-pro@0.1.8
+                            code={`npm install modern-fm-pro@${PACKAGE_VERSION}
 
 # Supabase destekli kullanim icin:
-npm install modern-fm-pro@0.1.8 @supabase/supabase-js`}
+npm install modern-fm-pro@${PACKAGE_VERSION} @supabase/supabase-js`}
                         />
                         <div className={styles.note}>
                             <code>@supabase/supabase-js</code> paketle birlikte gelmez. Yalnizca{' '}
-                            <code>SupabaseAdapter</code> icin gerekir; <code>RestAdapter</code> ve UI tek
-                            basina calisir.
+                            <code>SupabaseAdapter</code> icin gerekir ve <code>modern-fm-pro/supabase</code>{' '}
+                            alt yolundan import edilir; <code>RestAdapter</code> ve UI tek basina calisir.
                         </div>
                     </section>
 
