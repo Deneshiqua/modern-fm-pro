@@ -2,6 +2,10 @@
 
 Modern File Manager Pro is a Next.js file manager component with preview, upload, download, rename, move, copy, text editing, image editing, grid and list views, and pluggable storage adapters.
 
+## What's New in 0.1.8
+
+- **`ApiAdapter`**: a third built-in adapter for any REST/OpenAPI backend (local, Supabase, and now a generic API). Endpoint URLs/methods and how the auth token is obtained are fully parametric — see [Adapters](#adapters) below.
+
 ## What's New in 0.1.7
 
 - **Demo / Vercel build**: `@supabase/supabase-js` is now installed as a `devDependency` so `next build` (including Turbopack on Vercel) can resolve `SupabaseAdapter` imports
@@ -69,13 +73,13 @@ const adapter = new SupabaseAdapter({
 ## Installation
 
 ```bash
-npm install modern-fm-pro@0.1.7
+npm install modern-fm-pro@0.1.8
 ```
 
 If you want Supabase support, install the client library as well (optional peer dependency):
 
 ```bash
-npm install modern-fm-pro@0.1.7 @supabase/supabase-js
+npm install modern-fm-pro@0.1.8 @supabase/supabase-js
 ```
 
 `@supabase/supabase-js` is **not** bundled with the package. Without it, `RestAdapter` and the rest of the UI still work; only `SupabaseAdapter` requires the peer package.
@@ -137,6 +141,65 @@ export default function Page() {
 
 Detailed setup: [SUPABASE_SETUP.md](./SUPABASE_SETUP.md)
 
+### ApiAdapter
+
+A generic adapter for any REST/OpenAPI backend (a custom Swagger service, a BFF, ...). Endpoint URLs/methods and how the auth token is obtained are fully configurable — nothing about the target API is hardcoded.
+
+```tsx
+import { FileManager, ApiAdapter } from 'modern-fm-pro';
+import 'modern-fm-pro/styles.css';
+
+// Zero-config: reproduces the same HTTP contract as RestAdapter
+const adapter = new ApiAdapter({ baseUrl: '/api/files' });
+
+export default function Page() {
+  return <FileManager adapter={adapter} config={{ theme: 'dark' }} />;
+}
+```
+
+Point it at a different-shaped backend by overriding `endpoints` (per-operation URL template + HTTP method) and `auth` (how the token is fetched and attached):
+
+```tsx
+const adapter = new ApiAdapter({
+  baseUrl: 'https://storage.example.com/api/storages',
+  auth: {
+    type: 'header',              // or 'query'
+    headerName: 'Authorization', // default
+    scheme: 'Bearer',            // default; '' for a raw token
+    token: async () => {
+      // static string, sync fn, or async fn — however your app obtains a token
+      const res = await fetch('/api/auth/storage-token');
+      return (await res.json()).token;
+    },
+  },
+  endpoints: {
+    list: { url: '/files', method: 'GET' },
+    createFolder: { url: '/directories', method: 'POST' },
+    delete: { url: '/files/{id}/delete', method: 'DELETE' }, // {id}/{path} -> one request per item
+    upload: { url: '/files/upload', method: 'POST' },
+    download: { url: '/files/{id}/download', method: 'GET' },
+  },
+  // Reshape a differently-shaped item (and unwrap `{ items: [...] }` / `{ data: [...] }` list responses)
+  mapItem: (raw: any) => ({
+    id: String(raw.id),
+    name: raw.name,
+    isDirectory: raw.type === 'directory',
+    size: raw.size ?? 0,
+    mimeType: raw.contentType ?? 'application/octet-stream',
+    path: raw.fullPath ?? String(raw.id),
+    parentPath: raw.parentPath ?? '/',
+    createdAt: raw.createdAt,
+    modifiedAt: raw.updatedAt ?? raw.createdAt,
+  }),
+});
+```
+
+Any `{param}` placeholder in an `endpoints.*.url` template is substituted into the path; any call parameter without a matching placeholder is appended to the query string automatically — so both path-style (`/files/{path}`) and query-style (`/files?path=...`) APIs work without extra config. For `delete`/`move`/`copy`, a template containing `{path}`/`{id}` sends one request per item; otherwise one batched request is sent (matching `RestAdapter`'s contract).
+
+`getPreviewUrl`/`getDownloadUrl` are synchronous (used for e.g. `<img src>`), so an async token function cannot be embedded there — use `auth.type: 'query'` with a static string token, or make those specific endpoints public/pre-signed on the backend.
+
+Full reference: [`/docs`](http://localhost:3001/docs) (ApiAdapter section) in the local demo app.
+
 ## Security Notes
 
 - Do not expose Supabase service role keys in the browser. Use only the public anon key on the client.
@@ -175,6 +238,33 @@ Demo routes:
 - `/docs` — full API / config documentation (Turkish)
 
 The demo app imports `SupabaseAdapter`, so `@supabase/supabase-js` is listed under `devDependencies` and is installed with this repository. That keeps Vercel / `next build` working without forcing Supabase onto every npm consumer.
+
+The demo's `/` route picks its adapter from `NEXT_PUBLIC_FILE_MANAGER_TYPE` (`.env.local`):
+
+```env
+# local (default) — RestAdapter against /api/files
+NEXT_PUBLIC_FILE_MANAGER_TYPE=local
+
+# supabase — see SUPABASE_SETUP.md for the other required vars
+NEXT_PUBLIC_FILE_MANAGER_TYPE=supabase
+
+# api — ApiAdapter against any backend
+NEXT_PUBLIC_FILE_MANAGER_TYPE=api
+NEXT_PUBLIC_FILE_MANAGER_API_BASE_URL=https://your-api.example.com
+NEXT_PUBLIC_FILE_MANAGER_API_TOKEN_HEADER=Authorization # optional, default shown
+NEXT_PUBLIC_FILE_MANAGER_API_TOKEN_SCHEME=Bearer        # optional, default shown
+
+# Only set this if you want a fixed token baked into the build (rare).
+# NEXT_PUBLIC_FILE_MANAGER_API_TOKEN=your-token
+
+# Otherwise the demo reads the token, on every request, from wherever the
+# HOST APP (the app embedding FileManager) already keeps it — no separate
+# login. Pick where it lives:
+NEXT_PUBLIC_FILE_MANAGER_API_TOKEN_SOURCE=localStorage   # localStorage | sessionStorage | cookie | window
+NEXT_PUBLIC_FILE_MANAGER_API_TOKEN_KEY=token              # storage/cookie key, or dotted window.* path
+```
+
+This demo wiring (`src/app/page.tsx`) only covers "read a token string from storage/cookie/`window`". For anything beyond that (e.g. an async refresh call, a React context/auth provider, a non-`RestAdapter`-shaped backend), construct `ApiAdapter` directly in your own app and pass `auth.token` as your own function instead — see [ApiAdapter](#apiadapter) above.
 
 ## Publishing
 

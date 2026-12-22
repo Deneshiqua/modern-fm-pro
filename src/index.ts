@@ -12,6 +12,24 @@ export { FileManagerProvider, useFileManager } from './context/FileManagerContex
 export { RestAdapter } from './adapters/RestAdapter';
 export { SupabaseAdapter } from './adapters/SupabaseAdapter';
 export type { SupabaseAdapterConfig } from './adapters/SupabaseAdapter';
+export { ApiAdapter } from './adapters/ApiAdapter';
+export type {
+    ApiAdapterConfig,
+    ApiAdapterAuthConfig,
+    ApiAdapterEndpoints,
+    ApiEndpointDef,
+    ApiOperation,
+    ApiToken,
+    HttpMethod,
+} from './adapters/ApiAdapter';
+export { PagedStorageAdapter, ROOT_DIRECTORY_ID } from './adapters/PagedStorageAdapter';
+export type {
+    PagedStorageAdapterConfig,
+    PagedStorageEndpoints,
+    PagedStorageEndpointDef,
+    RawDTO,
+} from './adapters/PagedStorageAdapter';
+export type { ApiAuthConfig } from './adapters/shared/apiAuth';
 
 // Types
 export type {

@@ -1,7 +1,8 @@
 'use client';
 
 import { CloseIcon, DownloadIcon } from '@/components/Icons/Icons';
-import Editor, { useMonaco } from '@monaco-editor/react';
+import Editor from '@monaco-editor/react';
+import type { BeforeMount, Monaco } from '@monaco-editor/react';
 import React, { useEffect, useRef, useState } from 'react';
 import { formatDate, formatFileSize, getFileBaseName, getFileExtension } from '@/utils/helpers';
 
@@ -36,6 +37,79 @@ function getMonacoLanguage(ext: string): string {
     };
     return map[ext.toLowerCase()] || 'plaintext';
 }
+
+// Monaco has no built-in formatter for XML/Markdown - these are small,
+// dependency-free "Format Document" providers for them (registered below).
+function formatXml(xml: string): string {
+    const PAD = '  ';
+    let pad = 0;
+    let out = '';
+
+    const nodes = xml.replace(/>\s*</g, '><').replace(/></g, '>\n<').split('\n');
+
+    for (const raw of nodes) {
+        const node = raw.trim();
+        if (!node) continue;
+
+        const isClosingTag = /^<\//.test(node);
+        const isVoidLike = /\/>$/.test(node) || /^<\?/.test(node) || /^<!--[\s\S]*-->$/.test(node) || /^<!DOCTYPE/i.test(node);
+        const isOpeningTag = /^<[^/!?]/.test(node) && !isVoidLike;
+        const closesOnSameLine = isOpeningTag && /<\/[^>]+>$/.test(node);
+
+        if (isClosingTag) {
+            pad = Math.max(pad - 1, 0);
+        }
+
+        out += PAD.repeat(pad) + node + '\n';
+
+        if (isOpeningTag && !closesOnSameLine) {
+            pad += 1;
+        }
+    }
+
+    return out.trim();
+}
+
+function formatMarkdown(markdown: string): string {
+    const normalized = markdown
+        .replace(/\r\n?/g, '\n')
+        .split('\n')
+        .map((line) => line.replace(/[ \t]+$/, ''))
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n');
+    return normalized.replace(/\s+$/, '') + '\n';
+}
+
+// "Format Document" (right-click) has no built-in provider for XML/Markdown in
+// Monaco. Registered once for the page's lifetime via <Editor beforeMount>
+// (not the standalone useMonaco() hook - that hook's cancelable subscription
+// gets torn down whenever this modal unmounts, which can cancel the *shared*
+// Monaco loader promise out from under other Editor instances and surface as
+// an uncaught "operation is manually canceled" rejection).
+// Minimal shape of what we actually use from Monaco's ITextModel - avoids
+// depending on the (pnpm-nested, not resolvable from here) monaco-editor
+// package just for a type. A real ITextModel satisfies this structurally.
+interface FormattableTextModel {
+    getFullModelRange(): { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number };
+    getValue(): string;
+}
+
+let textFormattersRegistered = false;
+const registerTextFormatters: BeforeMount = (monaco: Monaco) => {
+    if (textFormattersRegistered) return;
+    textFormattersRegistered = true;
+
+    monaco.languages.registerDocumentFormattingEditProvider('xml', {
+        provideDocumentFormattingEdits(model: FormattableTextModel) {
+            return [{ range: model.getFullModelRange(), text: formatXml(model.getValue()) }];
+        },
+    });
+    monaco.languages.registerDocumentFormattingEditProvider('markdown', {
+        provideDocumentFormattingEdits(model: FormattableTextModel) {
+            return [{ range: model.getFullModelRange(), text: formatMarkdown(model.getValue()) }];
+        },
+    });
+};
 
 export function PreviewModal() {
     const { state, dispatch, closeModal, adapter, config, downloadFile, saveFileContent } = useFileManager();
@@ -108,7 +182,48 @@ export function PreviewModal() {
         setSaveAsBaseName(getFileBaseName(item.name));
     }, [item, adapter]);
 
+    // Some adapters need a header-based auth token for preview content, which a
+    // plain <img>/<video>/<audio>/<iframe> src can't carry - when getPreviewBlob
+    // is implemented, fetch through it and build an object URL instead of using
+    // getPreviewUrl()'s result directly. Keyed by path (not reset in the effect
+    // body) so a stale blob from a previous item is simply derived away below
+    // rather than requiring a synchronous setState-to-null on every mismatch.
+    const [blobPreview, setBlobPreview] = useState<{ path: string; url: string } | null>(null);
+
+    useEffect(() => {
+        if (!item || !adapter.getPreviewBlob) return;
+
+        const ext = getFileExtension(item.name);
+        const needsBlob =
+            item.mimeType?.startsWith('image/') ||
+            item.mimeType?.startsWith('video/') ||
+            item.mimeType?.startsWith('audio/') ||
+            item.mimeType === 'application/pdf' ||
+            ext === 'pdf';
+
+        if (!needsBlob) return;
+
+        let objectUrl: string | null = null;
+        let cancelled = false;
+        const path = item.path;
+
+        adapter.getPreviewBlob(path).then((blob) => {
+            if (cancelled) return;
+            objectUrl = URL.createObjectURL(blob);
+            setBlobPreview({ path, url: objectUrl });
+        }).catch(() => {
+            // leave any existing blobPreview alone; the path-match check below falls back to '' anyway
+        });
+
+        return () => {
+            cancelled = true;
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+        };
+    }, [item, adapter, previewVersion]);
+
     if (!item) return null;
+
+    const blobPreviewUrl = blobPreview && blobPreview.path === item.path ? blobPreview.url : null;
 
     const saveAsExtension = getFileExtension(item.name);
     const getSaveAsFullName = (baseName: string) =>
@@ -233,7 +348,9 @@ export function PreviewModal() {
         };
 
     const rawPreviewUrl = adapter.getPreviewUrl(item.path);
-    const previewUrl = `${rawPreviewUrl}${rawPreviewUrl.includes('?') ? '&' : '?'}v=${previewVersion}`;
+    const previewUrl = adapter.getPreviewBlob
+        ? blobPreviewUrl ?? ''
+        : `${rawPreviewUrl}${rawPreviewUrl.includes('?') ? '&' : '?'}v=${previewVersion}`;
     const ext = getFileExtension(item.name);
     const isImage = item.mimeType?.startsWith('image/');
     const isVideo = item.mimeType?.startsWith('video/');
@@ -422,11 +539,15 @@ export function PreviewModal() {
                     >
                         {isImage && !isImageEditorOpen && !isSaveAs && (
                             <div className={styles.imagePreviewWrapper}>
-                                <img
-                                    src={previewUrl}
-                                    alt={item.name}
-                                    className={styles.previewImage}
-                                />
+                                {previewUrl ? (
+                                    <img
+                                        src={previewUrl}
+                                        alt={item.name}
+                                        className={styles.previewImage}
+                                    />
+                                ) : (
+                                    <div style={{ padding: 24, textAlign: 'center', opacity: 0.7 }}>Yukleniyor...</div>
+                                )}
                             </div>
                         )}
 
@@ -458,13 +579,25 @@ export function PreviewModal() {
                         )}
 
                         {isVideo && (
-                            <video src={previewUrl} controls className={styles.previewVideo} />
+                            previewUrl ? (
+                                <video src={previewUrl} controls className={styles.previewVideo} />
+                            ) : (
+                                <div style={{ padding: 24, textAlign: 'center', opacity: 0.7 }}>Yukleniyor...</div>
+                            )
                         )}
                         {isAudio && (
-                            <audio src={previewUrl} controls className={styles.previewAudio} />
+                            previewUrl ? (
+                                <audio src={previewUrl} controls className={styles.previewAudio} />
+                            ) : (
+                                <div style={{ padding: 24, textAlign: 'center', opacity: 0.7 }}>Yukleniyor...</div>
+                            )
                         )}
                         {isPdf && (
-                            <iframe src={previewUrl} className={styles.previewIframe} title={item.name} />
+                            previewUrl ? (
+                                <iframe src={previewUrl} className={styles.previewIframe} title={item.name} />
+                            ) : (
+                                <div style={{ padding: 24, textAlign: 'center', opacity: 0.7 }}>Yukleniyor...</div>
+                            )
                         )}
                         {isText && (
                             <div className={styles.editorWrapper} style={{ width: '100%', height: '500px', border: '1px solid var(--fm-border)' }}>
@@ -474,10 +607,13 @@ export function PreviewModal() {
                                     theme='vs-dark'
                                     value={textContent}
                                     onChange={(val) => setTextContent(val || '')}
+                                    beforeMount={registerTextFormatters}
                                     options={{
                                         minimap: { enabled: false },
                                         fontSize: 14,
-                                        wordWrap: 'on'
+                                        wordWrap: 'on',
+                                        // Avoid the "Rendering paused for long line" notice on minified/long-line files.
+                                        stopRenderingLineAfter: -1,
                                     }}
                                 />
                             </div>

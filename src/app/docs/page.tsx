@@ -13,6 +13,8 @@ const TOC = [
     { id: 'adapter', label: 'Adapter arayuzu' },
     { id: 'rest', label: 'RestAdapter' },
     { id: 'supabase', label: 'SupabaseAdapter' },
+    { id: 'api', label: 'ApiAdapter' },
+    { id: 'paged-api', label: 'PagedStorageAdapter' },
     { id: 'hook', label: 'useFileManager' },
     { id: 'helpers', label: 'Helpers' },
     { id: 'tipler', label: 'Tipler' },
@@ -125,7 +127,7 @@ export default function DocsPage() {
 
                 <main className={styles.content}>
                     <header className={styles.hero}>
-                        <span className={styles.heroEyebrow}>Dokumantasyon · modern-fm-pro@0.1.7</span>
+                        <span className={styles.heroEyebrow}>Dokumantasyon · modern-fm-pro@0.1.8</span>
                         <h2>Modern File Manager Pro</h2>
                         <p>
                             Next.js icin dosya yoneticisi bileseni. Preview, upload, rename, move, copy,
@@ -141,10 +143,10 @@ export default function DocsPage() {
                         </p>
                         <CodeBlock
                             lang="bash"
-                            code={`npm install modern-fm-pro@0.1.7
+                            code={`npm install modern-fm-pro@0.1.8
 
 # Supabase destekli kullanim icin:
-npm install modern-fm-pro@0.1.7 @supabase/supabase-js`}
+npm install modern-fm-pro@0.1.8 @supabase/supabase-js`}
                         />
                         <div className={styles.note}>
                             <code>@supabase/supabase-js</code> paketle birlikte gelmez. Yalnizca{' '}
@@ -533,6 +535,239 @@ export default function Page() {
                         </div>
                     </section>
 
+                    <section id="api" className={styles.section}>
+                        <h3>ApiAdapter</h3>
+                        <p className={styles.sectionLead}>
+                            Herhangi bir REST/OpenAPI backend&apos;ine baglanan genel adapter (orn. kendi
+                            hazirladiginiz bir Swagger servisi). Endpoint URL&apos;leri/method&apos;lari ve
+                            token&apos;in nasil alinacagi tamamen parametriktir. Config vermeden sadece{' '}
+                            <code>baseUrl</code> ile kullanirsaniz, <code>RestAdapter</code> ile ayni HTTP
+                            sozlesmesini uretir; <code>endpoints</code> ve <code>auth</code> ile farkli
+                            sekilli bir backend&apos;e (id tabanli CRUD, sarmalanmis liste yaniti,
+                            ProblemDetails hata govdesi vb.) uyarlayabilirsiniz.
+                        </p>
+                        <PropTable
+                            rows={[
+                                {
+                                    prop: 'baseUrl',
+                                    type: 'string',
+                                    defaultValue: 'zorunlu',
+                                    desc: 'API kok URL\'i.',
+                                },
+                                {
+                                    prop: 'auth',
+                                    type: 'ApiAdapterAuthConfig',
+                                    desc: "Token nasil alinir (string | () => token | async () => token), nereye eklenir (header/query), header adi, scheme (Bearer vb.).",
+                                },
+                                {
+                                    prop: 'endpoints',
+                                    type: 'Partial<ApiAdapterEndpoints>',
+                                    desc: "Operasyon basina { url, method } sablonu. {path}/{id}/{name}/{newName}/{targetPath}/{q} placeholder’lari desteklenir; eslesmeyen parametreler otomatik query string olur.",
+                                },
+                                {
+                                    prop: 'headers',
+                                    type: 'Record<string,string> | () => ...',
+                                    desc: 'Her istege eklenecek sabit/dinamik ek header (orn. tenant id).',
+                                },
+                                {
+                                    prop: 'mapItem / mapList',
+                                    type: '(raw) => FileItem / (raw) => raw[]',
+                                    desc: 'Backend yanitini FileItem sekline donusturur; sarmalanmis liste yanitlarini ({ items | data | results }) otomatik cozer.',
+                                },
+                                {
+                                    prop: 'transformBody',
+                                    type: 'Partial<Record<ApiOperation, (body) => unknown>>',
+                                    desc: 'Giden JSON govdesini operasyon bazinda yeniden sekillendirir (alan adlarini backend’e uydurmak icin).',
+                                },
+                            ]}
+                        />
+                        <CodeBlock
+                            code={`import { FileManager, ApiAdapter } from 'modern-fm-pro';
+import 'modern-fm-pro/styles.css';
+
+// Zero-config: RestAdapter ile ayni sozlesme
+const adapter = new ApiAdapter({ baseUrl: '/api/files' });
+
+// Parametrik endpoint + token ornegi (kendi Swagger/REST servisiniz)
+const apiAdapter = new ApiAdapter({
+  baseUrl: 'https://storage.example.com/api/storages',
+  auth: {
+    type: 'header',
+    headerName: 'Authorization',
+    scheme: 'Bearer',
+    // token nasil alinir: sabit string, sync fn veya async fn
+    token: async () => {
+      const cached = sessionStorage.getItem('storage_token');
+      if (cached) return cached;
+      const res = await fetch('/api/auth/storage-token');
+      const { token } = await res.json();
+      sessionStorage.setItem('storage_token', token);
+      return token;
+    },
+  },
+  endpoints: {
+    list: { url: '/files', method: 'GET' },
+    createFolder: { url: '/directories', method: 'POST' },
+    delete: { url: '/files/{id}/delete', method: 'DELETE' }, // {id} -> tek tek silinir
+    upload: { url: '/files/upload', method: 'POST' },
+    download: { url: '/files/{id}/download', method: 'GET' },
+  },
+  // Backend yaniti { items: [...], totalCount } seklindeyse otomatik cozulur;
+  // alan adlari farkliysa mapItem ile FileItem'a donusturun:
+  mapItem: (raw: any) => ({
+    id: String(raw.id),
+    name: raw.name,
+    isDirectory: raw.type === 'directory',
+    size: raw.size ?? 0,
+    mimeType: raw.contentType ?? 'application/octet-stream',
+    path: raw.fullPath ?? String(raw.id),
+    parentPath: raw.parentPath ?? '/',
+    createdAt: raw.createdAt,
+    modifiedAt: raw.updatedAt ?? raw.createdAt,
+  }),
+});
+
+export default function Page() {
+  return <FileManager adapter={apiAdapter} config={{ theme: 'dark' }} />;
+}`}
+                        />
+                        <p className={styles.sectionLead}>
+                            <code>delete</code>/<code>move</code>/<code>copy</code> icin sablonda{' '}
+                            <code>{'{path}'}</code> veya <code>{'{id}'}</code> varsa istekler ogeler icin
+                            tek tek, yoksa toplu (tek istek) gonderilir — id tabanli CRUD servisleri ile
+                            path tabanli toplu servisler ayni adaptorle desteklenir.
+                        </p>
+                        <div className={styles.warn}>
+                            <code>getPreviewUrl</code>/<code>getDownloadUrl</code> senkron doner (ornegin{' '}
+                            <code>{'<img src>'}</code> icin); async token fonksiyonlari bu URL&apos;lere
+                            eklenemez. Bu URL&apos;lerde token gerekiyorsa <code>{"auth.type: 'query'"}</code>{' '}
+                            ile sabit bir string token kullanin, ya da o endpoint&apos;leri backend
+                            tarafinda public/imzali (pre-signed) yapin.
+                        </div>
+                    </section>
+
+                    <section id="paged-api" className={styles.section}>
+                        <h3>PagedStorageAdapter</h3>
+                        <p className={styles.sectionLead}>
+                            <strong>Referans/ornek adapter.</strong> Klasor ve dosyayi ayri,{' '}
+                            <code>id</code> ile adreslenen iki varlik olarak modelleyen ve bunlari
+                            &quot;paged&quot; (sayfali, POST govdeli filtre) uc noktalariyla listeleyen
+                            backend&apos;ler icindir. Kendi servisinizi <code>ApiAdapter</code>&apos;in
+                            duz REST sozlesmesine degil, boyle bir id-tabanli/paged yapiya gore
+                            kuracaksaniz — yani <strong>&quot;API kullanmak istiyorum&quot; dediginizde
+                            kendi backend&apos;inizi bu adaptorun bekledigi sekle getirmek
+                            istiyorsaniz</strong> — asagidaki sozlesmeyi rehber alin:
+                        </p>
+                        <ul className={styles.list}>
+                            <li>
+                                <span className={styles.method}>POST</span>{' '}
+                                <span className={styles.endpoint}>/directories/paged</span> ve{' '}
+                                <span className={styles.endpoint}>/files/paged</span> — govdede{' '}
+                                <code>page</code>, <code>pageSize</code>, klasor icin{' '}
+                                <code>parentDirectoryId</code>, dosya icin <code>directoryId</code>{' '}
+                                filtresiyle; yanit <code>{'{ totalItems, items: [...] }'}</code> seklinde
+                            </li>
+                            <li>
+                                <span className={styles.method}>POST</span>{' '}
+                                <span className={styles.endpoint}>/directories</span> — yeni klasor,
+                                tam varlik (DTO) govdesiyle
+                            </li>
+                            <li>
+                                <span className={styles.method}>PUT</span>{' '}
+                                <span className={styles.endpoint}>/directories/{'{id}'}</span> /{' '}
+                                <span className={styles.endpoint}>/files/{'{id}'}</span> — yeniden
+                                adlandirma dahil guncellemeler (tam varlik govdesiyle degisir)
+                            </li>
+                            <li>
+                                <span className={styles.method}>DELETE</span>{' '}
+                                <span className={styles.endpoint}>/directories/{'{id}'}/delete</span> /{' '}
+                                <span className={styles.endpoint}>/files/{'{id}'}/delete</span>
+                            </li>
+                            <li>
+                                <span className={styles.method}>POST</span>{' '}
+                                <span className={styles.endpoint}>/files/upload</span> — yeni dosya
+                                (multipart)
+                            </li>
+                            <li>
+                                <span className={styles.method}>PUT</span>{' '}
+                                <span className={styles.endpoint}>/files/{'{id}'}/upload</span> —
+                                var olan dosyanin icerigini degistirir, id/URL&apos;ler ayni kalir
+                            </li>
+                            <li>
+                                <span className={styles.method}>GET</span>{' '}
+                                <span className={styles.endpoint}>/files/{'{id}'}/view</span> —
+                                onizleme/indirme, header ile auth
+                            </li>
+                        </ul>
+                        <PropTable
+                            rows={[
+                                {
+                                    prop: 'baseUrl',
+                                    type: 'string',
+                                    defaultValue: 'zorunlu',
+                                    desc: 'API kok URL\'i.',
+                                },
+                                {
+                                    prop: 'auth',
+                                    type: 'ApiAuthConfig',
+                                    desc: 'ApiAdapter ile ayni auth sozlesmesi (token fonksiyonu, header/query).',
+                                },
+                                {
+                                    prop: 'staticFilters',
+                                    type: 'Record<string, unknown>',
+                                    desc: 'Her list/create/upload istegine oldugu gibi eklenir. Kendi backend’inizin ekstra zorunlu alanlari varsa (orn. bir kiracı/organizasyon kimligi) buraya ekleyin.',
+                                },
+                                {
+                                    prop: 'rootDirectoryId',
+                                    type: 'string',
+                                    defaultValue: "'00000000-0000-0000-0000-000000000000'",
+                                    desc: 'Kok dizini temsil eden sentinel id.',
+                                },
+                                {
+                                    prop: 'endpoints',
+                                    type: 'Partial<PagedStorageEndpoints>',
+                                    desc: 'Her operasyon icin { url, method } sablonu. {id} placeholder’i desteklenir.',
+                                },
+                                {
+                                    prop: 'mapDirectory / mapFile',
+                                    type: '(raw, parentPath) => FileItem',
+                                    desc: 'Backend’inizin DTO alan adlari farkliysa donusumu ozellestirin.',
+                                },
+                                {
+                                    prop: 'buildListDirectoriesBody / buildListFilesBody / buildCreateDirectoryBody / buildUploadForm',
+                                    type: 'fonksiyon',
+                                    desc: 'Giden istek govdesini/form alanlarini tamamen ozellestirir.',
+                                },
+                            ]}
+                        />
+                        <CodeBlock
+                            code={`import { FileManager, PagedStorageAdapter } from 'modern-fm-pro';
+import 'modern-fm-pro/styles.css';
+
+const adapter = new PagedStorageAdapter({
+  baseUrl: 'https://api.sizin-servisiniz.com/storages',
+  auth: {
+    token: async () => (await fetch('/api/auth/storage-token')).text(),
+  },
+  // Backend'iniz her istekte ekstra bir alan bekliyorsa (orn. bir kiraci/hesap
+  // kimligi) burada tanimlayin - adaptor bunu list/create/upload govdesine ekler.
+  staticFilters: { tenantId: 'sizin-tenant-id-iniz' },
+});
+
+export default function Page() {
+  return <FileManager adapter={adapter} config={{ theme: 'dark' }} />;
+}`}
+                        />
+                        <div className={styles.note}>
+                            Bu adaptor, paketi kendi projenizde kullanmak icin backend&apos;inizi nasil
+                            sekillendirmeniz gerektigini gosteren bir <strong>referans</strong>&apos;tir.
+                            Yukaridaki uc nokta/govde sekli zorunlu bir standart degil — <code>endpoints</code>,{' '}
+                            <code>mapDirectory</code>/<code>mapFile</code> ve <code>buildXBody</code>{' '}
+                            hook&apos;lariyla kendi API&apos;nizin gercek sekline (farkli alan adlari,
+                            farkli zorunlu alanlar) tamamen uyarlayabilirsiniz.
+                        </div>
+                    </section>
+
                     <section id="hook" className={styles.section}>
                         <h3>useFileManager</h3>
                         <p className={styles.sectionLead}>
@@ -643,6 +878,17 @@ function CustomToolbar() {
   ContextMenuItem,
   ModalType,
   SupabaseAdapterConfig,
+  ApiAdapterConfig,
+  ApiAdapterAuthConfig,
+  ApiAdapterEndpoints,
+  ApiEndpointDef,
+  ApiOperation,
+  ApiToken,
+  HttpMethod,
+  PagedStorageAdapterConfig,
+  PagedStorageEndpoints,
+  PagedStorageEndpointDef,
+  RawDTO,
 } from 'modern-fm-pro';`}
                         />
                         <CodeBlock
@@ -686,6 +932,13 @@ interface UploadProgress {
                             </li>
                             <li>
                                 Upload limitleri, MIME allowlist ve bucket RLS politikalarini gozden gecirin.
+                            </li>
+                            <li>
+                                <code>ApiAdapter</code> ile statik bir token&apos;i asla kaynak koduna
+                                gommeyin; <code>auth.token</code>&apos;i sunucu tarafinda alinan, kisa omurlu
+                                bir token doduren fonksiyon olarak verin. <code>{"auth.type: 'query'"}</code>{' '}
+                                token&apos;i URL&apos;e (ve dolayisiyla tarayici gecmisine/loglara) yazar —
+                                mumkunse header tabanli auth tercih edin.
                             </li>
                         </ul>
                     </section>

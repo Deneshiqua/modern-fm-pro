@@ -107,6 +107,15 @@ export interface FileManagerAdapter {
   getPreviewUrl(path: string): string;
   getDownloadUrl(path: string): string;
   search?(path: string, query: string): Promise<FileItem[]>;
+  /**
+   * Optional: fetch preview content as an authenticated Blob. `<img>`/`<video>`/
+   * `<audio>`/`<iframe>` can't attach custom headers to their `src`, so a
+   * backend that requires a header-based auth token for preview can't be
+   * served by `getPreviewUrl()` alone - implement this instead and the
+   * preview modal will fetch through it and build an object URL, rather than
+   * using `getPreviewUrl()`'s result directly as `src`.
+   */
+  getPreviewBlob?(path: string): Promise<Blob>;
 }
 
 // State types
